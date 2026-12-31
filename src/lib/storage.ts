@@ -51,10 +51,10 @@ export const DEFAULT_NEWS_DOMAINS = [
   "amna.gr",
 ];
 
-const MODELS_FROM = "5.5-default";
+const MODELS_FROM = "5.6-compared";
 
 export const DEFAULT_SETTINGS: Settings = {
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   modelsFrom: MODELS_FROM,
   explanationLang: "en",
   sources: { textbank: true, wikipedia: true, news: true, ai: true },
@@ -69,14 +69,14 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /**
- * On 31 December 2026 the app briefly moved everyone from the 5.5 to the 5.6
- * models. Until 5.6 is shown to write better Greek, settings from that time go
- * back to 5.5, once. Choosing 5.6 afterwards is kept.
+ * Opus 5.6 became the default after a comparison with Opus 5.5 on the app's
+ * own prompts (docs/SUMMARY.md). Settings from before that move from Opus 5.5
+ * to 5.6 once; choosing 5.5 afterwards is kept. Sonnet wasn't compared, so
+ * that choice is left alone.
  */
 export function upgradeModel(s: Partial<Settings>): Partial<Settings> {
   if (s.modelsFrom === MODELS_FROM) return s;
-  const model =
-    s.model === "claude-opus-5-6" ? "claude-opus-5-5" : s.model === "claude-sonnet-5-6" ? "claude-sonnet-5-5" : s.model;
+  const model = s.model === "claude-opus-5-5" ? "claude-opus-5-6" : s.model;
   return { ...s, ...(model ? { model } : {}), modelsFrom: MODELS_FROM };
 }
 
