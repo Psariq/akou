@@ -47,7 +47,17 @@ export async function testKey(apiKey: string): Promise<void> {
 
 export class LessonError extends Error {}
 
-/** Server-side fallback on refusals (Opus 5.5 / Sonnet 5.5): route by refusal category. */
+/** The reply was unusable by chance, not because of the text: the same request can work next time. */
+export class UnreadableReplyError extends LessonError {}
+
+/**
+ * The 5.6 models end a reply that never matched the requested JSON format with
+ * this stop reason. The reply is billed but must be discarded; sending the
+ * request again can work, so it's repeated once.
+ */
+const SCHEMA_FAILED = "schema_enforcement_failed";
+
+/** Server-side fallback on refusals (Opus and Sonnet): route by refusal category. */
 function fallbackParams(model: ModelId): Record<string, unknown> {
   return MODEL_INFO[model].serverFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {};
 }
@@ -55,6 +65,17 @@ function fallbackParams(model: ModelId): Record<string, unknown> {
 function checkStop(stop: string | null | undefined): void {
   if (stop === "refusal") throw new LessonError("The model declined this request. Please try again (a different text will be chosen).");
   if (stop === "max_tokens") throw new LessonError("The response was cut off. Please try again.");
+  if (stop === SCHEMA_FAILED) throw new UnreadableReplyError("The model's reply didn't have the right format. Please try again.");
+}
+
+/** The JSON object in a finished reply (the last text block holds it), or null if there is none. */
+export function replyJson<T>(content: { type: string; text?: string }[]): T | null {
+  const text = content.filter((b) => b.type === "text").at(-1)?.text ?? "";
+  try {
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as T;
+  } catch {
+    return null;
+  }
 }
 
 async function callStructured<T>(
@@ -76,18 +97,23 @@ async function callStructured<T>(
     messages: [{ role: "user" as const, content: opts.user }],
     output_config: {
       effort: opts.effort,
-      format: betaJSONSchemaOutputFormat(opts.schema as any),
+      format: { type: "json_schema", schema: betaJSONSchemaOutputFormat(opts.schema as any).schema },
     },
     ...fallbackParams(model),
   };
-  const msg = await client.beta.messages.parse(params as any, { signal: opts.signal });
-  // Record before any checks: a refused or cut-off response is still billed.
-  const cost = costOf(model, msg.usage as any);
-  recordCost(opts.tag, model, cost);
-  checkStop(msg.stop_reason);
-  const data = msg.parsed_output as T | null;
-  if (!data) throw new LessonError("Couldn't read the generated lesson. Please try again.");
-  return { data, cost };
+  let cost = ZERO_COST;
+  for (let attempt = 1; ; attempt++) {
+    const msg: any = await client.beta.messages.create(params as any, { signal: opts.signal });
+    // Record before any checks: a refused or cut-off response is still billed.
+    const stepCost = costOf(model, msg.usage);
+    recordCost(opts.tag, model, stepCost);
+    cost = addCost(cost, stepCost);
+    if (msg.stop_reason === SCHEMA_FAILED && attempt === 1) continue;
+    checkStop(msg.stop_reason);
+    const data = replyJson<T>(msg.content);
+    if (!data) throw new UnreadableReplyError("Couldn't read the model's reply. Please try again.");
+    return { data, cost };
+  }
 }
 
 /* ---------------- News: search + fetch on Anthropic's side ---------------- */
@@ -301,7 +327,8 @@ export async function generateLessonFromPage(
   let fetched = false;
   let fetchError: string | null = null;
   let pageText = "";
-  let text = "";
+  let repeated = false;
+  let data: GeneratedLesson | null = null;
 
   for (let i = 0; i < 4; i++) {
     let msg: any;
@@ -355,19 +382,18 @@ export async function generateLessonFromPage(
       messages.push({ role: "assistant", content: msg.content });
       continue;
     }
+    if (msg.stop_reason === SCHEMA_FAILED && !repeated) {
+      repeated = true;
+      messages.length = 1; // start over with the original request
+      continue;
+    }
     checkStop(msg.stop_reason);
-    text = msg.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+    data = replyJson<GeneratedLesson>(msg.content);
     break;
   }
 
   if (!fetched) throw new LessonError(`Couldn't load the text from ${host}${fetchError ? ` (${fetchError})` : ""}.`);
-  const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  let data: GeneratedLesson;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    throw new LessonError("Couldn't read the generated lesson. Please try again.");
-  }
+  if (!data) throw new UnreadableReplyError("Couldn't read the generated lesson. Please try again.");
   const lesson = finishLesson(data, target, material);
   if (material.audioUrl) {
     // The learner hears the original recording: the transcript must be the original, word for word.

@@ -3,7 +3,7 @@ export type Cefr = "A1" | "A2" | "B1" | "B2" | "C1";
 export type SourceKind = "textbank" | "wikipedia" | "news" | "ai";
 export type TaskType = "multiple_choice" | "true_false" | "gap_fill" | "vocab_match" | "short_answer";
 export type TaskSkill = "gist" | "detail" | "inference" | "vocabulary" | "grammar" | "writing";
-export type ModelId = "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-5-5";
+export type ModelId = "claude-opus-5-6" | "claude-sonnet-5-6" | "claude-haiku-5-5" | "claude-opus-5-5" | "claude-sonnet-5-5";
 
 export interface VocabPair {
   greek: string;
@@ -147,6 +147,8 @@ export interface Progress {
 
 export interface Settings {
   model: ModelId;
+  /** Model generation this choice was made in (see upgradeModel in storage.ts). */
+  modelsFrom?: string;
   explanationLang: "en" | "el";
   sources: Record<SourceKind, boolean>;
   newsDomains: string[];

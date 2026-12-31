@@ -96,6 +96,18 @@ export const MEDIA: MediaItem[] = (mediaIndex as { items: MediaItem[] }).items;
 
 export const mediaUrl = (id: number) => `https://www.greek-language.gr/certification/dbs/media/show.html?id=${id}`;
 
+/**
+ * Average words per minute of a recording (pauses and music included), or
+ * undefined where the number would mislead: part of the transcript or of the
+ * recording is missing, or there is a lot of music.
+ */
+export function wordsPerMinute(audioUrl: string | undefined): number | undefined {
+  const m = MEDIA.find((x) => x.audio === audioUrl);
+  if (!m) return undefined;
+  const wpm = Math.round((m.words / m.sec) * 60);
+  return wpm >= 90 && wpm <= 240 ? wpm : undefined;
+}
+
 const MEDIA_SKIP_KEY = "akou.mediaskip.v1";
 
 /** Recordings whose transcript couldn't be turned into a lesson (not tried again, to save cost). */

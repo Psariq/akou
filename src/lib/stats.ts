@@ -1,4 +1,5 @@
 import type { GlossaryItem, Mode, SessionRecord, TaskSkill } from "./types";
+import { isRecording } from "./library";
 
 function dayKey(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
@@ -72,4 +73,23 @@ export function recentWords(sessions: SessionRecord[], limit = 60): GlossaryItem
     }
   }
   return out;
+}
+
+/** How many recordings the "Real-life listening" average covers. */
+export const REAL_LIFE_WINDOW = 5;
+
+/**
+ * "Real-life listening" on original recordings: all of them, newest first, the
+ * average score of the last few, and that of the same number before them (only
+ * once there are enough for a fair comparison).
+ */
+export function realLife(sessions: SessionRecord[]): { all: SessionRecord[]; recent?: number; before?: number } {
+  const all = sessions.filter(isRecording).reverse();
+  const mean = (xs: SessionRecord[]) => xs.reduce((a, s) => a + s.score, 0) / xs.length;
+  const N = REAL_LIFE_WINDOW;
+  return {
+    all,
+    recent: all.length ? mean(all.slice(0, N)) : undefined,
+    before: all.length >= 2 * N ? mean(all.slice(N, 2 * N)) : undefined,
+  };
 }

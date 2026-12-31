@@ -13,7 +13,7 @@ import {
   type Material,
   type MediaItem,
 } from "./sources";
-import { LessonError, describeError, findNews, generateLesson, generateLessonFromPage } from "./claude";
+import { LessonError, UnreadableReplyError, describeError, findNews, generateLesson, generateLessonFromPage } from "./claude";
 import { addCost } from "./pricing";
 import { addToStock, isRecording, loadStock, type StockItem } from "./library";
 
@@ -147,7 +147,7 @@ export function recordingLesson(apiKey: string, settings: Settings, rec: MediaIt
       return item;
     })
     .catch((e) => {
-      if (e instanceof LessonError) skipMedia(url);
+      if (e instanceof LessonError && !(e instanceof UnreadableReplyError)) skipMedia(url);
       throw e;
     })
     .finally(() => recordingsInFlight.delete(rec.id));

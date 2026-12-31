@@ -63,7 +63,8 @@ FACTS:
 ${"Οι ναυτεργάτες κήρυξαν απεργία 24 ωρών την Πέμπτη. Τα πλοία θα μείνουν δεμένα στα λιμάνια. ".repeat(5)}`;
 
 let lastGradingPrompt = "";
-const calls = { extras: 0, news: 0, lesson: 0, textbank: 0, recording: 0, mp3: 0, grading: 0, models: 0, wiki: 0, gloss: 0, lookup: 0 };
+const calls = { extras: 0, news: 0, lesson: 0, textbank: 0, recording: 0, mp3: 0, grading: 0, models: 0, wiki: 0, gloss: 0, lookup: 0, badFormat: 0 };
+let failFormat = 0;
 
 // A recording from the multimedia bank: the transcript on the page and in the lesson must match word for word.
 const segmentsRecording = [
@@ -86,7 +87,7 @@ function msg(text, extra = {}) {
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     content: [{ type: "text", text }],
     stop_reason: "end_turn",
     stop_sequence: null,
@@ -114,6 +115,14 @@ async function mockApis(page) {
     const h = req.headers();
     if (h.authorization !== "Bearer sk-ant-test-key" && h["x-api-key"] !== "sk-ant-test-key") throw new Error("API key missing from request");
     if (h["anthropic-dangerous-direct-browser-access"] !== "true") throw new Error("browser-access header missing");
+    if (body.model !== "claude-opus-5-6") throw new Error(`unexpected model ${body.model}`);
+    if (failFormat > 0) {
+      // 5.6 models: the reply never matched the format (billed, content cut off).
+      failFormat--;
+      calls.badFormat++;
+      const bad = { ...msg('{"title": "Το'), stop_reason: "schema_enforcement_failed" };
+      return route.fulfill({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(bad) });
+    }
     let out;
     const fetchesPage = body.tools?.some((t) => t.name === "web_fetch") && body.output_config?.format;
     const sch = body.output_config?.format?.schema?.properties;
@@ -599,6 +608,7 @@ try {
   assert((await real.locator("strong").innerText()) !== firstTitle, "another recording can be suggested");
   await page.screenshot({ path: SHOTS + "13-real-life-home.png", fullPage: true });
   const progressBefore = await page.evaluate(() => localStorage.getItem("akou.progress.v1"));
+  failFormat = 1; // the first reply is unusable; the app must ask again by itself
   await real.getByRole("button", { name: "Listen" }).click();
   await page.getByText(/^Original recording · 0:01$/).waitFor();
   await page.getByText("The questions are being written.").waitFor();
@@ -607,6 +617,7 @@ try {
   assert(await page.getByRole("button", { name: /Go to the questions/ }).isDisabled(), "listening works while the questions are written");
   await page.screenshot({ path: SHOTS + "14-real-life.png", fullPage: true });
   await page.getByRole("button", { name: "Show key words" }).waitFor();
+  assert(calls.badFormat === 1, "a reply in the wrong format is requested again");
   assert((await page.locator("audio").getAttribute("data-same")) === "1", "the player keeps going when the questions arrive");
   await page.getByRole("button", { name: /Go to the questions/ }).click();
   await page.getByRole("button", { name: "Listen again" }).click();
@@ -625,6 +636,10 @@ try {
 
   console.log("Placement test (adaptive, reading + writing, listening)");
   await page.goto(BASE + "#/stats");
+  const realCard = page.getByRole("region", { name: "Real-life listening" });
+  await realCard.getByText(/on your first recording/).waitFor();
+  assert((await realCard.locator("li").count()) === 1, "progress screen shows the real-life listening score on its own");
+  await realCard.screenshot({ path: SHOTS + "15-real-life-progress.png" });
   await page.getByRole("button", { name: /this month's placement test/ }).click();
   await page.getByRole("heading", { name: "Placement test" }).waitFor();
   const lessonsBeforePlacement = calls.lesson;

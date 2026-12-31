@@ -51,8 +51,11 @@ export const DEFAULT_NEWS_DOMAINS = [
   "amna.gr",
 ];
 
+const MODELS_FROM = "5.6";
+
 export const DEFAULT_SETTINGS: Settings = {
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
+  modelsFrom: MODELS_FROM,
   explanationLang: "en",
   sources: { textbank: true, wikipedia: true, news: true, ai: true },
   newsDomains: DEFAULT_NEWS_DOMAINS,
@@ -65,8 +68,20 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceURI: "",
 };
 
+/**
+ * Settings saved before the 5.6 models existed move to the 5.6 version of the
+ * chosen model (same price). Choosing 5.5 again afterwards is kept.
+ */
+export function upgradeModel(s: Partial<Settings>): Partial<Settings> {
+  if (s.modelsFrom === MODELS_FROM) return s;
+  const model =
+    s.model === "claude-opus-5-5" ? "claude-opus-5-6" : s.model === "claude-sonnet-5-5" ? "claude-sonnet-5-6" : s.model;
+  return { ...s, ...(model ? { model } : {}), modelsFrom: MODELS_FROM };
+}
+
 export function loadSettings(): Settings {
-  const s = read<Partial<Settings>>(K.settings);
+  const stored = read<Partial<Settings>>(K.settings);
+  const s = stored && upgradeModel(stored);
   return {
     ...DEFAULT_SETTINGS,
     ...(s ?? {}),
@@ -145,7 +160,7 @@ export function importBackup(raw: unknown): { ok: true } | { ok: false; error: s
   if (!b || b.app !== "akou" || b.version !== 1) return { ok: false, error: "Not an Άκου backup file." };
   if (!Array.isArray(b.sessions) || !b.progress || !b.settings) return { ok: false, error: "Backup is incomplete." };
   const ok =
-    write(K.settings, { ...DEFAULT_SETTINGS, ...b.settings }) &&
+    write(K.settings, { ...DEFAULT_SETTINGS, ...upgradeModel(b.settings) }) &&
     write(K.progress, b.progress) &&
     write(K.sessions, b.sessions);
   return ok ? { ok: true } : { ok: false, error: "Could not write to browser storage." };

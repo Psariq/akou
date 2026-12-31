@@ -9,7 +9,7 @@ As of 23 November 2026. A snapshot for handing the project to another chat; `REA
 - **Reading:** a text of about 5 minutes at the learner's level, then about 5 minutes of questions and tasks.
 - **Listening:** a 2–3 minute script read aloud by the device's Greek voice (replay allowed), then about 5 minutes of tasks.
 - **Every exercise ends with a written answer**, graded by AI with corrections and a CEFR judgement.
-- **Progress screen:** estimated CEFR level for reading, listening and writing, a chart over time, accuracy by task type, looked-up words, API cost by job, and the history of monthly placement tests.
+- **Progress screen:** estimated CEFR level for reading, listening and writing, a chart over time, accuracy by task type, real-life listening scores, looked-up words, API cost by job, and the history of monthly placement tests.
 - **Settings:** API key (optionally passphrase-protected), AI model, Greek voice and speed, text sources, level override, how often longer writing comes, extra practice on or off, backup export/import.
 
 ## How it's built
@@ -17,7 +17,7 @@ As of 23 November 2026. A snapshot for handing the project to another chat; `REA
 There is no server: the app is static files on GitHub Pages, and the browser talks directly to Anthropic's API with the learner's own key. This was chosen to avoid hosting costs.
 
 - **Stack:** Vite 6, React 18, TypeScript; installable PWA (service worker, manifest, app icons), works offline for built-in lessons.
-- **AI:** Anthropic Messages API via `@anthropic-ai/sdk` 1.8.0 from the browser (`dangerouslyAllowBrowser`). Default model Claude Opus 5.5; Sonnet 5.5 and Haiku 5.5 selectable. Structured JSON output for lessons, grading, translations and extra questions; Anthropic's web-fetch tool for graded texts and news; server-side refusal fallback on Opus and Sonnet.
+- **AI:** Anthropic Messages API via `@anthropic-ai/sdk` 1.8.0 from the browser (`dangerouslyAllowBrowser`). Default model Claude Opus 5.6 (since 31 December 2026; saved 5.5 choices moved to 5.6 once); Sonnet 5.6, Haiku 5.5 and the previous Opus 5.5 and Sonnet 5.5 selectable. A reply that ends with `schema_enforcement_failed` (new with the 5.6 models) is discarded and requested once more. Structured JSON output for lessons, grading, translations and extra questions; Anthropic's web-fetch tool for graded texts and news; server-side refusal fallback on Opus and Sonnet.
 - **Other network calls:** Greek Wikipedia's API, straight from the browser. Nothing else.
 - **Speech:** the browser's built-in text-to-speech with a Greek voice from the phone's settings.
 - **Hosting and deploy:** repository `psariq/akou`. A GitHub Actions workflow (`.github/workflows/deploy.yml`) runs the tests, builds and publishes to GitHub Pages on every push to `main`.
@@ -54,7 +54,7 @@ Texts come mostly from officially graded material and Greek Wikipedia, adapted b
 
 - **Built-in lessons:** 108 in total: 8 from Wikipedia (used first), a library of 76 with word translations included (22 reading + 22 listening at A2, 8 + 8 at B1, written in Claude Code on 24 November 2026; 16 listening at B2, added 28 November 2026 after the first placement test put listening at B1 95%), and 24 starters. They cost nothing and work offline. None were reviewed by a native speaker.
 - **1 lesson in 4 is a graded text** from the Centre's text bank (written with the API) while built-in lessons last; it is prepared one session ahead and held back until due.
-- **Real-life listening** (separate exercise on the home screen since 31 December 2026): original recordings from the Centre's multimedia bank at natural speed, length shown, no effect on the level estimates. The app checks that the transcript Claude returns is word for word (≥ 90%). Normal, graded and placement listening use text-to-speech.
+- **Real-life listening** (separate exercise on the home screen since 31 December 2026): original recordings from the Centre's multimedia bank at natural speed, length shown, no effect on the level estimates; scores have their own card on the Progress screen (average of the last 5). The app checks that the transcript Claude returns is word for word (≥ 90%). Normal, graded and placement listening use text-to-speech.
 - **Restock reminder:** fewer than 10 unused built-in lessons at the learner's level for a mode → a note on the Practice screen (snooze 7 days) and on the placement result after new levels are applied. Restocking steps: `docs/LIBRARY.md`.
 - **Stock on the device:** when fewer than 2 unused lessons are left at the current level for a mode, the app writes new ones in the background until there are 3. At most 12 background lessons per 24 hours. This only runs while the app is open.
 - **Picking a lesson:** exact level first, then at most one level away (easier preferred). Lessons are never repeated; news lessons expire after 4 days.
@@ -115,8 +115,8 @@ The learner pays for API use with prepaid Anthropic credit and reported about $4
 
 | Model | Input, $ per million tokens | Output, $ per million tokens |
 | --- | --- | --- |
-| Claude Opus 5.5 (default) | 4.00 | 20.00 |
-| Claude Sonnet 5.5 | 2.00 | 10.00 |
+| Claude Opus 5.6 (default), Opus 5.5 | 4.00 | 20.00 |
+| Claude Sonnet 5.6, Sonnet 5.5 | 2.00 | 10.00 |
 | Claude Haiku 5.5 (Greek quality untested) | 0.10 | 0.50 |
 
 Web search costs $10 per 1,000 searches (news only); web fetch has no extra charge beyond tokens.
@@ -177,7 +177,7 @@ The logic lives in `src/lib` (one file per concern, most with unit tests) and th
 | `src/lib/transcript.ts` | Checks that a recording's transcript was copied word for word |
 | `scripts/library/` | Tools for writing library lessons: word list, merging translations, Greek spelling check |
 
-**Testing.** `npm test` runs 288 unit tests (vitest), including format, length and translation checks for every library lesson and the transcript check for recordings. `e2e/smoke.mjs` drives the production build in Chromium at phone size with the API, Wikipedia, speech and the recordings mocked, so it costs nothing; run it with `npm run build`, `npx vite preview --port 4173` and `node e2e/smoke.mjs`. Both passed on 24 November 2026 (e2e with the browser clock pinned to mid-month, because the placement window changes background work). Not covered by tests: the quality of real AI output, real latency and cost, and a real recording lesson end to end (the transcript check was tested offline on 6 real pages).
+**Testing.** `npm test` runs 292 unit tests (vitest), including format, length and translation checks for every library lesson and the transcript check for recordings. `e2e/smoke.mjs` drives the production build in Chromium at phone size with the API, Wikipedia, speech and the recordings mocked, so it costs nothing; run it with `npm run build`, `npx vite preview --port 4173` and `node e2e/smoke.mjs`. Both passed on 24 November 2026 (e2e with the browser clock pinned to mid-month, because the placement window changes background work). Not covered by tests: the quality of real AI output, real latency and cost, and a real recording lesson end to end (the transcript check was tested offline on 6 real pages).
 
 **Workflow.**
 
@@ -194,6 +194,8 @@ The app is feature-complete for now; the next decisions wait on cost data with t
 
 | Decision | Why |
 | --- | --- |
+| Real-life listening gets its own score on the Progress screen, not a part in the placement test | The bank has few comparable recordings (3 of 2–5 minutes at A2, 10 at B1), and an average over all recordings is steadier than one a month |
+| Opus 5.6 as the default model | Same price as Opus 5.5; no comparison of the Greek has been made, and 5.5 stays selectable |
 | Placement test corrects the level (halfway, at most half a level) instead of replacing it; recordings became a separate exercise without effect on the level | Results swung by up to 1.8 levels between tests |
 | Original radio/TV recordings from the Centre's multimedia bank; repository stays public, third-party material only fetched on the device | Authentic Greek and real voices instead of text-to-speech; making the repository private would not hide the published site |
 | 60-lesson built-in library with translations (mostly A2, some B1), 1 lesson in 4 from the graded text bank, restock reminder below 10 | Cut API cost without lowering language quality |

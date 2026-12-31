@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseNewsReply } from "./claude";
-import { costOf } from "./pricing";
+import { parseNewsReply, replyJson } from "./claude";
+import { MODEL_INFO, costOf } from "./pricing";
+import { DEFAULT_SETTINGS, upgradeModel } from "./storage";
+import { MEDIA, wordsPerMinute } from "./sources";
 import { splitSentences } from "./tts";
-import { streakDays } from "./stats";
+import { realLife, streakDays } from "./stats";
 import type { SessionRecord } from "./types";
 
 describe("news reply parsing", () => {
@@ -43,5 +45,40 @@ describe("streak", () => {
     expect(streakDays([mk("2026-11-11T10:00:00"), mk("2026-11-12T10:00:00"), mk("2026-11-13T09:00:00")], now)).toBe(3);
     expect(streakDays([mk("2026-11-11T10:00:00"), mk("2026-11-12T10:00:00")], now)).toBe(2);
     expect(streakDays([mk("2026-11-10T10:00:00")], now)).toBe(0);
+  });
+});
+
+describe("models", () => {
+  it("moves settings from before 5.6 to the 5.6 version once, and keeps a later choice of 5.5", () => {
+    expect(upgradeModel({ model: "claude-opus-5-5" }).model).toBe("claude-opus-5-6");
+    expect(upgradeModel({ model: "claude-sonnet-5-5" }).model).toBe("claude-sonnet-5-6");
+    expect(upgradeModel({ model: "claude-haiku-5-5" }).model).toBe("claude-haiku-5-5");
+    expect(upgradeModel({ ...DEFAULT_SETTINGS, model: "claude-opus-5-5" }).model).toBe("claude-opus-5-5");
+    expect(upgradeModel({})).not.toHaveProperty("model");
+    expect(MODEL_INFO[DEFAULT_SETTINGS.model]).toBeTruthy();
+  });
+  it("reads the JSON from the last text block only", () => {
+    expect(replyJson([{ type: "text", text: "Let me load {the page}." }, { type: "web_fetch_tool_result" }, { type: "text", text: '{"a":1}' }])).toEqual({ a: 1 });
+    expect(replyJson([{ type: "text", text: '{"a":[1,' }])).toBeNull();
+    expect(replyJson([])).toBeNull();
+  });
+});
+
+describe("real-life listening on the progress screen", () => {
+  const mk = (score: number, audioUrl?: string) => ({ score, source: { kind: "textbank", audioUrl } }) as unknown as SessionRecord;
+  it("averages the last 5 recordings and compares only with 5 full ones before", () => {
+    expect(realLife([mk(1)]).recent).toBeUndefined();
+    const six = [0.1, 0.5, 0.5, 0.5, 0.5, 1].map((x) => mk(x, "a"));
+    expect(realLife([...six, mk(0)]).recent).toBeCloseTo(0.6);
+    expect(realLife(six).all[0].score).toBe(1);
+    expect(realLife(six).before).toBeUndefined();
+    expect(realLife([...[0.2, 0.2, 0.2, 0.2].map((x) => mk(x, "a")), ...six]).before).toBeCloseTo(0.18);
+  });
+  it("gives the speaking speed only where it's plausible", () => {
+    const url = (id: number) => MEDIA.find((m) => m.id === id)!.audio;
+    expect(wordsPerMinute(url(757))).toBe(110);
+    expect(wordsPerMinute(url(730))).toBeUndefined(); // 194 words for 334 s: partial transcript or music
+    expect(wordsPerMinute(url(1040))).toBeUndefined(); // 798 words for 109 s: the recording is cut off
+    expect(wordsPerMinute(undefined)).toBeUndefined();
   });
 });

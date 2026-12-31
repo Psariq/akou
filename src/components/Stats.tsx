@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useApp } from "../App";
 import type { Mode } from "../lib/types";
 import { confidenceLabel, describeTheta, overallTheta } from "../lib/cefr";
-import { SKILL_LABEL, accuracyBySkill, costThisMonth, recentWords, streakDays, totalMinutes } from "../lib/stats";
+import { REAL_LIFE_WINDOW, SKILL_LABEL, accuracyBySkill, costThisMonth, realLife, recentWords, streakDays, totalMinutes } from "../lib/stats";
+import { wordsPerMinute } from "../lib/sources";
 import { LevelChart } from "./LevelChart";
 import { allMonths, getMonth, isComplete, monthLabel } from "../lib/placement";
 import { placementMonth } from "./PlacementView";
@@ -124,6 +125,8 @@ export function Stats() {
           </p>
         </details>
       </section>
+
+      <RealLifeCard />
 
       <PlacementHistory />
 
@@ -301,6 +304,54 @@ function CostCard() {
         Every request is counted when it's made, including failed attempts and work never used. Estimated from token
         counts × list prices; your Anthropic Console shows the actual bill. Tracked since {since0.toLocaleDateString()}.
       </p>
+    </section>
+  );
+}
+
+/** Scores on original recordings, kept apart from the level. */
+function RealLifeCard() {
+  const { sessions } = useApp();
+  const { all, recent, before } = realLife(sessions);
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const n = Math.min(all.length, REAL_LIFE_WINDOW);
+  return (
+    <section className="card" aria-label="Real-life listening">
+      <h2>Real-life listening</h2>
+      {recent === undefined ? (
+        <p className="small muted" style={{ margin: 0 }}>
+          Your scores on original radio and TV recordings appear here after the first one (home screen → Real-life
+          listening).
+        </p>
+      ) : (
+        <>
+          <p style={{ marginTop: 0 }}>
+            <strong>{pct(recent)}</strong> {n === 1 ? "on your first recording" : `on average over the last ${n} recordings`}
+            {before !== undefined && ` (the ${REAL_LIFE_WINDOW} before: ${pct(before)})`}
+          </p>
+          <ul className="list small">
+            {all.slice(0, REAL_LIFE_WINDOW).map((s) => {
+              const wpm = wordsPerMinute(s.source.audioUrl);
+              return (
+                <li key={s.id}>
+                  <div className="row spread">
+                    <span lang="el">{s.title}</span>
+                    <strong>{pct(s.score)}</strong>
+                  </div>
+                  <div className="tiny">
+                    {new Date(s.date).toLocaleDateString()} · labelled {s.level}
+                    {wpm && ` · about ${wpm} words/min`}
+                    {s.plays ? ` · listened ${s.plays}×` : ""}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="tiny" style={{ marginBottom: 0 }}>
+            Separate from your level. Recordings differ in difficulty, so look at the average, not at single scores.
+            Words per minute include pauses and music.
+          </p>
+        </>
+      )}
     </section>
   );
 }
