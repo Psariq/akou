@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build src/data/media-index.json: metadata (id, title, level, audio URL) of the
+"""Build src/data/media-index.json: metadata (id, title, level, audio URL, length) of the
 recordings in the Centre for the Greek Language's multimedia bank
 (https://www.greek-language.gr/certification/dbs/media/index.html).
 
@@ -7,8 +7,9 @@ The bank holds authentic Greek radio and TV recordings with full transcripts, ea
 graded by the Centre for listening comprehension. Only the index is stored in the
 repository. The recordings and transcripts are not open-licensed, so the app streams
 a recording and fetches its transcript on demand for personal study and never
-redistributes them."""
-import html, json, re, sys, time, urllib.request
+redistributes them. Needs ffprobe (ffmpeg) to measure the recordings."""
+import html, json, re, subprocess, sys, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 BASE = "https://www.greek-language.gr/certification/dbs/media/"
 LEVELS = {"Α1": "A1", "Α2": "A2", "Β1": "B1", "Β2": "B2", "Γ1": "C1", "Γ2": "C2"}
@@ -30,6 +31,19 @@ def get(url, tries=4):
 def clean(s):
     return html.unescape(re.sub(r"<[^>]+>", "", s)).strip()
 
+def seconds(url):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", url],
+                         capture_output=True, text=True, timeout=300).stdout.strip()
+    return round(float(out))
+
+def transcript_words(page):
+    """Words in the transcript, without speaker codes and notes in square brackets."""
+    text = re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S)
+    text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)))
+    start = text.find("Κείμενο ", text.find("Κατεβάστε"))
+    end = text.find("Κέντρο Ελληνικής Γλώσσας Πύλη", start)
+    return len(re.sub(r"\[[^\]]*\]:?", " ", text[start + 8:end]).split())
+
 def main(out):
     first = get(BASE + "index.html")
     total = int(re.search(r"(\d+) εγγραφές", first).group(1))
@@ -47,13 +61,16 @@ def main(out):
                 print(f"no mp3 for {id_}", file=sys.stderr)
                 continue
             items.append({"id": int(id_), "title": clean(title), "level": LEVELS[level],
-                          "audio": "https://www.greek-language.gr" + urllib.parse.quote(m.group(1))})
+                          "audio": "https://www.greek-language.gr" + urllib.parse.quote(m.group(1)),
+                          "sec": 0, "words": transcript_words(show)})
         print(f"{min(start + 20, total)}/{total}: {len(items)} kept", file=sys.stderr)
+    with ThreadPoolExecutor(4) as pool:
+        for item, sec in zip(items, pool.map(seconds, [i["audio"] for i in items])):
+            item["sec"] = sec
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"source": BASE + "index.html", "retrieved": time.strftime("%Y-%m-%d"),
                    "total_listed": total, "items": items}, f, ensure_ascii=False, indent=1)
         f.write("\n")
 
 if __name__ == "__main__":
-    import urllib.parse
     main(sys.argv[1] if len(sys.argv) > 1 else "src/data/media-index.json")

@@ -1,4 +1,5 @@
 import type { Cefr, Mode, SourceKind, Settings } from "./types";
+import { LEVELS, levelToNum } from "./cefr";
 import textbankIndex from "../data/textbank-index.json";
 import mediaIndex from "../data/media-index.json";
 
@@ -73,13 +74,22 @@ export function pickTextbank(
 
 /* ---------------- Centre for the Greek Language: multimedia bank ---------------- */
 
-/** An authentic radio/TV recording with transcript, graded by the Centre for listening. */
+/**
+ * An authentic radio/TV recording with transcript. The level is the Centre's
+ * label for the material as a whole, meant for taking excerpts for exam tasks,
+ * and lengths vary a lot. So recordings are a separate exercise that doesn't
+ * change the level estimate, and they aren't used in the placement test.
+ */
 export interface MediaItem {
   id: number;
   title: string;
   level: Cefr;
   /** The mp3, streamed from the Centre's site (never copied into the app). */
   audio: string;
+  /** Length of the recording in seconds. */
+  sec: number;
+  /** Words in the transcript (some transcripts cover only part of the recording). */
+  words: number;
 }
 
 export const MEDIA: MediaItem[] = (mediaIndex as { items: MediaItem[] }).items;
@@ -105,11 +115,34 @@ export function skipMedia(url: string): void {
   }
 }
 
-/** An unused recording at exactly this level, or null. */
-export function pickMedia(level: Cefr, usedUrls: Set<string>, rnd: () => number = Math.random): MediaItem | null {
+/** Shortest transcript worth writing questions for, and shortest recording (one in the bank is cut off after 8 seconds). */
+const MIN_TRANSCRIPT_WORDS = 60;
+const MIN_SECONDS = 30;
+
+/**
+ * Unused recordings for the "Real-life listening" exercise, nearest level
+ * first (the easier one if two are equally near). Within a level, recordings
+ * whose questions are already written come first, then the shortest.
+ */
+export function mediaChoices(level: Cefr, usedUrls: Set<string>, readyUrls: Set<string> = new Set()): MediaItem[] {
   const skip = new Set(loadMediaSkip());
-  const pool = MEDIA.filter((m) => m.level === level && !usedUrls.has(mediaUrl(m.id)) && !skip.has(mediaUrl(m.id)));
-  return pool.length ? pool[Math.floor(rnd() * pool.length)] : null;
+  const t = levelToNum(level);
+  const key = (m: MediaItem) => {
+    const n = levelToNum(m.level);
+    return [Math.abs(n - t), n, readyUrls.has(mediaUrl(m.id)) ? 0 : 1, m.sec];
+  };
+  return MEDIA.filter(
+    (m) =>
+      LEVELS.includes(m.level) &&
+      m.words >= MIN_TRANSCRIPT_WORDS &&
+      m.sec >= MIN_SECONDS &&
+      !usedUrls.has(mediaUrl(m.id)) &&
+      !skip.has(mediaUrl(m.id)),
+  ).sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    const d = x.findIndex((v, k) => v !== y[k]);
+    return d < 0 ? 0 : x[d] - y[d];
+  });
 }
 
 export function interestList(s: Settings): string[] {

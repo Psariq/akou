@@ -3,7 +3,7 @@ import { useApp } from "../App";
 import type { Lesson, SessionRecord, SourceKind, TaskResult, UsageCost } from "../lib/types";
 import { describeTheta, targetFor, updateProgress, updateWriting, type Target } from "../lib/cefr";
 import { describeError, gradeWritten } from "../lib/claude";
-import { createLesson } from "../lib/lessonFactory";
+import { createLesson, recordingLesson } from "../lib/lessonFactory";
 import { insertExtras, planExtras, weakSkills } from "../lib/practice";
 import { ensureExtras } from "../lib/practiceService";
 import { placementUsedUrls } from "../lib/placement";
@@ -45,6 +45,8 @@ export function SessionView() {
   const app = useApp();
   const { settings, progress, sessions, apiKey, request, navigate, recordSession, updateSettings } = app;
   const mode = request!.mode;
+  /** "Real-life listening": an original recording. It never changes the level estimates. */
+  const recording = request!.recording;
 
   const [phase, setPhase] = useState<Phase>("preparing");
   const [step, setStep] = useState<string>("Choosing a text…");
@@ -56,7 +58,7 @@ export function SessionView() {
   const [longWriting] = useState(() => longWritingDue(sessions, settings.longWritingEvery ?? DEFAULT_LONG_WRITING_EVERY));
   const prepare = (l: Lesson) => (longWriting ? withLongWriting(l) : l);
   // Extra questions for weak task types (decided once per exercise).
-  const [extraPlan] = useState(() => (settings.extraPractice === false ? [] : planExtras(weakSkills(sessions))));
+  const [extraPlan] = useState(() => (settings.extraPractice === false || recording ? [] : planExtras(weakSkills(sessions))));
   const [target, setTarget] = useState<Target | null>(null);
   const [taskIdx, setTaskIdx] = useState(0);
   const [results, setResults] = useState<TaskResult[]>([]);
@@ -102,7 +104,8 @@ export function SessionView() {
 
   // Prepare word glosses for this lesson in the background, if they aren't ready yet.
   useEffect(() => {
-    if (!lesson || !apiKey) return;
+    // Not for original recordings: the transcripts are long, and a tapped word is looked up on its own.
+    if (!lesson || !apiKey || recording) return;
     ensureGlosses(apiKey, settings, lesson).catch(() => {
       /* tapping a word still works: it is then looked up on its own */
     });
@@ -112,6 +115,27 @@ export function SessionView() {
   /* ---------- 1. prepare: take a ready lesson, or generate one now ---------- */
   useEffect(() => {
     if (!apiKey || !request) return;
+    if (recording) {
+      // The audio plays right away; the questions are written meanwhile.
+      let here = true;
+      t.current.exposureStart = Date.now();
+      setTarget({ level: recording.level, band: "middle" });
+      recordingLesson(apiKey, settings, recording)
+        .then((item) => {
+          if (!here) return;
+          cost.current = { ...ZERO_COST, usd: item.costUsd };
+          setLesson(prepare(item.lesson));
+          setPhase("exposure");
+        })
+        .catch((e) => {
+          if (!here) return;
+          setError(describeError(e));
+          setPhase("error");
+        });
+      return () => {
+        here = false;
+      };
+    }
     const ctrl = new AbortController();
     abort.current = ctrl;
     const tgt = targetFor(progress[mode].theta, settings.levelOverride);
@@ -254,9 +278,9 @@ export function SessionView() {
     t.current.tasksSec = (Date.now() - t.current.tasksStart) / 1000;
 
     const before = progress[mode];
-    const after = updateProgress(before, lesson.level, score);
+    const after = recording ? before : updateProgress(before, lesson.level, score);
     // Writing: only answers that were actually written and graded count.
-    const judged = final.find((r) => r.type === "short_answer" && r.userAnswer && r.cefr)?.cefr;
+    const judged = recording ? undefined : final.find((r) => r.type === "short_answer" && r.userAnswer && r.cefr)?.cefr;
     const longDone = lesson.tasks.some((t) => t.long);
     const writing = judged ? updateWriting(progress.writing, judged, longDone ? 2 : 1) : progress.writing;
     // Word glosses are made once per lesson; count their cost with the session that uses it.
@@ -276,6 +300,7 @@ export function SessionView() {
       exposureSec: Math.round(t.current.exposureSec),
       tasksSec: Math.round(t.current.tasksSec),
       plays: mode === "listening" ? plays : undefined,
+      noLevel: recording ? true : undefined,
       thetaBefore: before.theta,
       thetaAfter: after.theta,
       costUsd: cost.current.usd,
@@ -305,7 +330,7 @@ export function SessionView() {
         <Icon name={mode === "reading" ? "read" : "ear"} />
         <strong>{mode === "reading" ? "Reading" : "Listening"}</strong>
         {lesson && <span className="pill">{lesson.level}</span>}
-        {lesson && <span className="pill neutral">{lesson.source.starter && lesson.source.kind === "ai" ? "starter" : SOURCE_NAME[lesson.source.kind]}</span>}
+        {lesson && <span className="pill neutral">{recording ? "real-life" : lesson.source.starter && lesson.source.kind === "ai" ? "starter" : SOURCE_NAME[lesson.source.kind]}</span>}
       </div>
       <button className="btn ghost" onClick={quit} aria-label="Leave session">
         <Icon name="close" />
@@ -318,6 +343,53 @@ export function SessionView() {
       <>
         {header}
         <div className="card warn">An API key is needed. Add one in Settings.</div>
+      </>
+    );
+  }
+
+  if (recording && (phase === "preparing" || phase === "exposure")) {
+    return (
+      <>
+        {header}
+        <p className="small muted">Listen at your own pace. You won't catch every word, and you don't need to.</p>
+        <section className="card">
+          <h1 lang="el" style={{ fontFamily: "var(--font-read)" }}>
+            {recording.title}
+          </h1>
+          <p className="small muted">listened {plays}×</p>
+          <Player
+            segments={[]}
+            audioUrl={recording.audio}
+            voiceURI={settings.voiceURI}
+            rate={1}
+            onRateChange={() => {}}
+            onListen={() => setPlays((p) => p + 1)}
+          />
+        </section>
+        {lesson ? (
+          <div className="card soft">
+            {showGloss ? (
+              <>
+                <h3>Key words</h3>
+                <Glossary lesson={lesson} />
+              </>
+            ) : (
+              <button className="btn ghost" onClick={() => setShowGloss(true)}>
+                Show key words
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="card soft small" role="status">
+            <div className="row">
+              <div className="spinner" />
+              <span>The questions are being written. This can take a few minutes; you can already listen.</span>
+            </div>
+          </div>
+        )}
+        <button className="btn primary block big" onClick={startTasks} disabled={!lesson || plays === 0}>
+          Go to the questions{lesson ? ` (${lesson.tasks.length})` : ""}
+        </button>
       </>
     );
   }
@@ -364,7 +436,7 @@ export function SessionView() {
               </button>
             </>
           ) : (
-            <button className="btn primary block" onClick={() => app.startSession({ mode, source: request!.source, url: request!.url })}>
+            <button className="btn primary block" onClick={() => app.startSession({ mode, source: request!.source, url: request!.url, recording })}>
               Try again
             </button>
           )}
@@ -516,14 +588,21 @@ export function SessionView() {
       <section className={`card ${record.score >= 0.7 ? "good" : record.score >= 0.45 ? "" : "warn"}`}>
         <div className="tiny">Score</div>
         <div className="level-big">{Math.round(record.score * 100)}%</div>
-        <p className="small" style={{ marginTop: 8 }}>
-          {mode === "reading" ? "Reading" : "Listening"} estimate: {before.level} {Math.round(before.progress * 100)}% →{" "}
-          <strong>
-            {after.level} {Math.round(after.progress * 100)}%
-          </strong>{" "}
-          ({delta >= 0 ? "+" : ""}
-          {Math.round(delta * 100)} points; 100 points = one CEFR level)
-        </p>
+        {record.noLevel ? (
+          <p className="small" style={{ marginTop: 8 }}>
+            Real-life listening doesn't change your level. Original broadcasts are much harder than lesson texts, so a lower
+            score here is normal.
+          </p>
+        ) : (
+          <p className="small" style={{ marginTop: 8 }}>
+            {mode === "reading" ? "Reading" : "Listening"} estimate: {before.level} {Math.round(before.progress * 100)}% →{" "}
+            <strong>
+              {after.level} {Math.round(after.progress * 100)}%
+            </strong>{" "}
+            ({delta >= 0 ? "+" : ""}
+            {Math.round(delta * 100)} points; 100 points = one CEFR level)
+          </p>
+        )}
         <ExtraPracticeLine results={record.taskResults} />
         {record.writingLevel && record.writingThetaAfter !== undefined && (
           <p className="small">
@@ -607,8 +686,8 @@ export function SessionView() {
       </section>
 
       <div className="stack">
-        <button className="btn primary block big" onClick={() => app.startSession({ mode, source: request!.url ? "mixed" : request!.source })}>
-          Another {mode === "reading" ? "reading" : "listening"} session
+        <button className="btn primary block big" onClick={() => app.startSession({ mode, source: request!.url || recording ? "mixed" : request!.source })}>
+          {recording ? "A normal listening lesson" : `Another ${mode === "reading" ? "reading" : "listening"} session`}
         </button>
         <button className="btn block" onClick={() => navigate("home")}>
           Done
@@ -673,6 +752,17 @@ export function SourceLine({ lesson }: { lesson: Pick<Lesson, "source"> }) {
       </div>
     );
   if (s.kind === "ai") return <div>Original text written by AI for practice (fictional).</div>;
+  if (s.audioUrl)
+    return (
+      <div>
+        Original recording and transcript from the{" "}
+        <a href={s.url} target="_blank" rel="noopener noreferrer">
+          multimedia bank
+        </a>{" "}
+        of the Centre for the Greek Language (Κέντρο Ελληνικής Γλώσσας): “<span lang="el">{s.title}</span>”. © ΚΕΓ and the
+        broadcaster; streamed for your personal study, not stored in the app.
+      </div>
+    );
   if (s.kind === "textbank")
     return (
       <div>

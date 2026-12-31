@@ -117,6 +117,8 @@ export interface SessionRecord {
   exposureSec: number;
   tasksSec: number;
   plays?: number;
+  /** "Real-life listening" on an original recording: doesn't change the level estimates. */
+  noLevel?: boolean;
   thetaBefore: number;
   thetaAfter: number;
   costUsd: number;

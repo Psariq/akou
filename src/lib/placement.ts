@@ -1,17 +1,29 @@
-import type { Cefr, Lesson, Mode, Progress } from "./types";
-import { LEVELS, describeTheta, expectedScore, levelToNum } from "./cefr";
+import type { Cefr, Lesson, Mode, Progress, SkillProgress } from "./types";
+import { LEVELS, clampTheta, expectedScore, levelToNum, targetFor } from "./cefr";
 
 /**
  * Monthly placement test (reading and listening, adaptive, 2 texts each).
  *
- * Stage 1 is at the learner's current level. Stage 2 goes one level up if
- * stage 1 was at least STEP_UP_AT right, otherwise one level down. The result
- * is the level that best explains both scores under the same model the app
- * uses for normal sessions (expectedScore). The learner then confirms
- * whether to apply it.
+ * Stage 1 is at the level of the learner's normal lessons. Stage 2 goes one
+ * level up if stage 1 was at least STEP_UP_AT right, otherwise one level down.
+ * The test score is the level that best explains both scores under the same
+ * model the app uses for normal sessions (expectedScore).
+ *
+ * Two texts are weak evidence: for a learner whose level doesn't change, two
+ * tests in a row easily differ by half a level, sometimes by a whole one. So
+ * the test corrects the estimate from the normal lessons instead of replacing
+ * it (see blend). The learner then confirms whether to apply it.
+ *
+ * Texts come from the Centre's text bank, which is consistent in length within
+ * a level. Original recordings are not used: they vary from 1 to 10 minutes at
+ * the same level, so results wouldn't be comparable from month to month.
  */
 
 export const STEP_UP_AT = 0.6;
+/** The new estimate moves this share of the way from the current one to the test score … */
+export const BLEND = 0.5;
+/** … but never by more than this (in CEFR levels). */
+export const MAX_CHANGE = 0.5;
 /** Window: the last 7 days of a month, plus the first 7 days of the next month (if not done yet). */
 export const WINDOW_DAYS_BEFORE_END = 7;
 export const GRACE_DAYS_AFTER = 7;
@@ -42,12 +54,24 @@ export interface Prepared {
   down?: Lesson;
 }
 
+export interface Proposal {
+  skill: "reading" | "listening" | "writing";
+  /** Estimate before the test (none if there wasn't one yet). */
+  from?: number;
+  /** Score of this test alone. */
+  test: number;
+  /** New estimate if applied. */
+  to: number;
+}
+
 export interface MonthState {
   month: string; // "2026-11"
   prepared: Partial<Record<Mode, Prepared>>;
   results: Partial<Record<Mode, PartResult>>;
   /** undefined = not decided yet; true = applied; false = kept current levels. */
   applied?: boolean;
+  /** What was applied, for display afterwards. */
+  outcome?: Proposal[];
   /** Hide the home banner until this ISO date. */
   snoozedUntil?: string;
   /** API cost of preparing and grading this test. */
@@ -79,9 +103,13 @@ export function monthLabel(key: string): string {
 
 /* ---------------- Levels ---------------- */
 
-/** Stage 1 level: the learner's current level (A1–C1). */
+/**
+ * Stage 1 level: the level of the learner's normal lessons (never below A2).
+ * Starting lower would cap the result: two perfect texts at A1 and A2 can't
+ * show more than "end of A2".
+ */
 export function startLevel(theta: number): Cefr {
-  return describeTheta(theta).level;
+  return targetFor(theta).level;
 }
 
 export function stage2Level(start: Cefr, stage1Score: number): Cefr {
@@ -168,12 +196,30 @@ export function placementUsedUrls(): string[] {
   );
 }
 
+/** New estimate: part of the way to the test score, by at most MAX_CHANGE. Without earlier results the test counts fully. */
+export function blend(p: SkillProgress | undefined, test: number): number {
+  if (!p || p.n === 0) return test;
+  const change = Math.min(MAX_CHANGE, Math.max(-MAX_CHANGE, BLEND * (test - p.theta)));
+  return Math.round(clampTheta(p.theta + change) * 100) / 100;
+}
+
 /** Proposed new estimates after a completed test. */
-export function proposal(m: MonthState, progress: Progress) {
-  const out: { skill: "reading" | "listening" | "writing"; from?: number; to: number }[] = [];
-  if (m.results.reading) out.push({ skill: "reading", from: progress.reading.theta, to: m.results.reading.theta });
-  if (m.results.listening) out.push({ skill: "listening", from: progress.listening.theta, to: m.results.listening.theta });
+export function proposal(m: MonthState, progress: Progress): Proposal[] {
+  const out: Proposal[] = [];
+  const add = (skill: Proposal["skill"], test: number) => {
+    const p = progress[skill];
+    out.push({ skill, from: p && (p.n > 0 || skill !== "writing") ? p.theta : undefined, test, to: blend(p, test) });
+  };
+  if (m.results.reading) add("reading", m.results.reading.theta);
+  if (m.results.listening) add("listening", m.results.listening.theta);
   const w = m.results.reading?.writing;
-  if (w) out.push({ skill: "writing", from: progress.writing?.n ? progress.writing.theta : undefined, to: levelToNum(w.level) + 0.5 });
+  if (w) add("writing", levelToNum(w.level) + 0.5);
   return out;
+}
+
+/** Progress after applying the proposal; the lesson history keeps its weight, and the test counts as 2 more sessions. */
+export function applyProposal(progress: Progress, props: Proposal[]): Progress {
+  const next: Progress = { ...progress };
+  for (const p of props) next[p.skill] = { theta: p.to, n: (progress[p.skill]?.n ?? 0) + 2 };
+  return next;
 }

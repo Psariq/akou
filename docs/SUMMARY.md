@@ -49,12 +49,12 @@ Texts come mostly from officially graded material and Greek Wikipedia, adapted b
 | Text bank of the Centre for the Greek Language (ΚΕΓ) | © ΚΕΓ; use for teaching and exam preparation allowed, may be simplified | Only an index (id, title, level, skill; 280 items) is in the repo. Texts are fetched on demand by Anthropic's web-fetch tool. | Reading 60%, listening 60% |
 | Greek Wikipedia | CC BY-SA 4.0 | 8 built-in adapted lessons; more articles loaded at runtime and simplified | Reading 40%, listening 20% |
 | AI-written texts | — | 100 built-in fictional lessons: 24 starters (A2, B1, B2) and a 76-lesson library with word translations (A2–B2), plus occasional new listening dialogues | Listening 20% |
-| Multimedia bank of the Centre for the Greek Language | © ΚΕΓ and broadcasters; no reuse terms stated | 110 authentic radio/TV recordings graded A2–C2 (A2 7, B1 21). Index only in the repo; the mp3 is streamed from the Centre's site and the transcript fetched on demand. | Graded listening, first choice |
+| Multimedia bank of the Centre for the Greek Language | © ΚΕΓ and broadcasters; no reuse terms stated | 110 authentic radio/TV recordings labelled A2–C2 (A2 7, B1 21). Index only in the repo; the mp3 is streamed from the Centre's site and the transcript fetched on demand. | Only in "Real-life listening" |
 | Current news | Publishers' copyright | Only when "News" is chosen or a link is pasted; never in the background | — |
 
 - **Built-in lessons:** 108 in total: 8 from Wikipedia (used first), a library of 76 with word translations included (22 reading + 22 listening at A2, 8 + 8 at B1, written in Claude Code on 24 November 2026; 16 listening at B2, added 28 November 2026 after the first placement test put listening at B1 95%), and 24 starters. They cost nothing and work offline. None were reviewed by a native speaker.
 - **1 lesson in 4 is a graded text** from the Centre's text bank (written with the API) while built-in lessons last; it is prepared one session ahead and held back until due.
-- **Original recordings:** graded listening (including the placement test) uses an authentic recording from the Centre's multimedia bank when one is left at the level; the app plays the real mp3 (natural speed; in lessons it can be slowed) and checks that the transcript Claude returns is word for word (≥ 90%). Otherwise text-to-speech.
+- **Real-life listening** (separate exercise on the home screen since 31 December 2026): original recordings from the Centre's multimedia bank at natural speed, length shown, no effect on the level estimates. The app checks that the transcript Claude returns is word for word (≥ 90%). Normal, graded and placement listening use text-to-speech.
 - **Restock reminder:** fewer than 10 unused built-in lessons at the learner's level for a mode → a note on the Practice screen (snooze 7 days) and on the placement result after new levels are applied. Restocking steps: `docs/LIBRARY.md`.
 - **Stock on the device:** when fewer than 2 unused lessons are left at the current level for a mode, the app writes new ones in the background until there are 3. At most 12 background lessons per 24 hours. This only runs while the app is open.
 - **Picking a lesson:** exact level first, then at most one level away (easier preferred). Lessons are never repeated; news lessons expire after 4 days.
@@ -104,9 +104,10 @@ E &= \frac{1}{1 + e^{-(1.5(\theta - L) + 0.6)}} \\
 **Monthly placement test** (`src/lib/placement.ts`):
 
 - Offered in the last 7 days of each month and, if missed, until the 7th of the next; also startable from Progress, once per month. Reading (with one longer writing task) and listening are separate parts.
-- Adaptive, 2 texts per skill: text 1 at the current level; text 2 one level up if at least 60% was right, otherwise one level down. Graded text-bank texts where possible; 6 questions per text plus one extra detail and one inference question; no word help.
-- Result: the level that best fits both scores under the same expected-score model (least squares), at most one level beyond what was tested. It uses only the test, not the session history; only the starting text depends on the current estimate.
-- The learner chooses "Apply new levels" or "Keep current levels". Applying replaces the estimate and counts the skill as having at most 2 sessions, so the next steps are about 0.39 again.
+- Adaptive, 2 texts per skill: text 1 at the level of the normal lessons (never below A2); text 2 one level up if at least 60% was right, otherwise one level down. Graded text-bank texts where possible; 6 questions per text plus one extra detail and one inference question; no word help.
+- Test score: the level that best fits both scores under the same expected-score model (least squares), at most one level beyond what was tested.
+- New level: halfway between the current estimate and the test score, at most half a level away. The lesson history keeps its weight (the test counts as 2 more sessions). The learner chooses "Apply new levels" or "Keep current levels".
+- Why (changed 31 December 2026, after two tests moved listening by +1.5 and −1.8 levels and reading by −0.8 and +1.2): two texts are weak evidence, and the test used to replace the estimate. In a simulation, replacing a reasonable estimate made it worse on average (error 0.24 → 0.42 levels); going halfway did not (0.23). The listening test had also switched from text-bank texts (November) to whole recordings of very different length (December). Reading in December had started at A1, which capped its result at the end of A2.
 
 ## Costs
 
@@ -176,7 +177,7 @@ The logic lives in `src/lib` (one file per concern, most with unit tests) and th
 | `src/lib/transcript.ts` | Checks that a recording's transcript was copied word for word |
 | `scripts/library/` | Tools for writing library lessons: word list, merging translations, Greek spelling check |
 
-**Testing.** `npm test` runs 250 unit tests (vitest), including format, length and translation checks for every library lesson and the transcript check for recordings. `e2e/smoke.mjs` drives the production build in Chromium at phone size with the API, Wikipedia, speech and the recordings mocked, so it costs nothing; run it with `npm run build`, `npx vite preview --port 4173` and `node e2e/smoke.mjs`. Both passed on 24 November 2026 (e2e with the browser clock pinned to mid-month, because the placement window changes background work). Not covered by tests: the quality of real AI output, real latency and cost, and a real recording lesson end to end (the transcript check was tested offline on 6 real pages).
+**Testing.** `npm test` runs 288 unit tests (vitest), including format, length and translation checks for every library lesson and the transcript check for recordings. `e2e/smoke.mjs` drives the production build in Chromium at phone size with the API, Wikipedia, speech and the recordings mocked, so it costs nothing; run it with `npm run build`, `npx vite preview --port 4173` and `node e2e/smoke.mjs`. Both passed on 24 November 2026 (e2e with the browser clock pinned to mid-month, because the placement window changes background work). Not covered by tests: the quality of real AI output, real latency and cost, and a real recording lesson end to end (the transcript check was tested offline on 6 real pages).
 
 **Workflow.**
 
@@ -193,7 +194,8 @@ The app is feature-complete for now; the next decisions wait on cost data with t
 
 | Decision | Why |
 | --- | --- |
-| Original radio/TV recordings from the Centre's multimedia bank for graded listening and the placement test; repository stays public, third-party material only fetched on the device | Authentic Greek and real voices instead of text-to-speech; making the repository private would not hide the published site |
+| Placement test corrects the level (halfway, at most half a level) instead of replacing it; recordings became a separate exercise without effect on the level | Results swung by up to 1.8 levels between tests |
+| Original radio/TV recordings from the Centre's multimedia bank; repository stays public, third-party material only fetched on the device | Authentic Greek and real voices instead of text-to-speech; making the repository private would not hide the published site |
 | 60-lesson built-in library with translations (mostly A2, some B1), 1 lesson in 4 from the graded text bank, restock reminder below 10 | Cut API cost without lowering language quality |
 | Per-job cost tracking on the Progress screen | Spend was about $4 a week with no breakdown |
 | No Batch API | Its endpoints refuse browser requests |

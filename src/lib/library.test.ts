@@ -190,3 +190,20 @@ describe("restock reminder: built-in lessons left", () => {
     expect(builtInLeft("listening", "B1", used)).toBe(LOW_LIBRARY - 1);
   });
 });
+
+describe("original recordings are separate from normal lessons", () => {
+  const base = STARTER.listening.find((l) => l.level === "B1")!;
+  const rec: Lesson = { ...base, id: "rec-1", source: { kind: "textbank", title: "r", url: "u", audioUrl: "https://x/y.mp3" } };
+  const s = (source: Lesson["source"]) => ({ lessonId: "z", mode: "listening", source }) as unknown as SessionRecord;
+
+  it("never appear among normal or graded lessons, even if prepared earlier", () => {
+    const stock: Stock = { reading: [], listening: [{ lesson: rec, createdAt: "2026-12-01T00:00:00Z", costUsd: 0.4 }] };
+    expect(availableLessons("listening", [], stock).some((c) => c.lesson.id === "rec-1")).toBe(false);
+  });
+
+  it("don't count for the 1-in-4 graded text", () => {
+    const graded = s({ kind: "textbank", title: "g" });
+    const normal = s({ kind: "ai", title: "n" });
+    expect(sessionsSinceGraded("listening", [graded, normal, s(rec.source), normal])).toBe(2);
+  });
+});

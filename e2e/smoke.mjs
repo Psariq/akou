@@ -131,7 +131,10 @@ async function mockApis(page) {
       calls.lesson++;
       const listening = body.messages[0].content.includes("listening");
       const recording = body.messages[0].content.includes("/dbs/media/show.html");
-      if (recording) calls.recording++;
+      if (recording) {
+        calls.recording++;
+        await new Promise((r) => setTimeout(r, 2500)); // questions take a while: listening must work meanwhile
+      }
       const segs = recording ? segmentsRecording : listening ? segmentsListening : segmentsReading;
       const page = recording ? `Ηθοποιοί: Νίκος [ΝΚ], Ελένη [ΕΛ] Κείμενο ${segs.map((s) => `[ΧΧ]: ${s.text}`).join(" [μουσική] ")}` : "Κείμενο";
       out = msg(JSON.stringify(lesson(segs, listening ? "Ταξίδι στο νησί" : "Το αρτοποιείο της Μαρίας")));
@@ -588,6 +591,38 @@ try {
   const extraResults = await page.evaluate(() => JSON.parse(localStorage.getItem("akou.sessions.v1")).at(-1).taskResults.filter((r) => r.extra).length);
   assert(extraResults === 2, "extras recorded (for accuracy stats) and marked as extra");
 
+  console.log("Real-life listening (original recording, no effect on the level)");
+  await page.goto(BASE + "#/");
+  const real = page.getByRole("region", { name: "Real-life listening" });
+  const firstTitle = await real.locator("strong").innerText();
+  await real.getByRole("button", { name: "Suggest another" }).click();
+  assert((await real.locator("strong").innerText()) !== firstTitle, "another recording can be suggested");
+  await page.screenshot({ path: SHOTS + "13-real-life-home.png", fullPage: true });
+  const progressBefore = await page.evaluate(() => localStorage.getItem("akou.progress.v1"));
+  await real.getByRole("button", { name: "Listen" }).click();
+  await page.getByText(/^Original recording · 0:01$/).waitFor();
+  await page.getByText("The questions are being written.").waitFor();
+  await page.getByRole("button", { name: "Play" }).click();
+  await page.locator("audio").evaluate((a) => (a.dataset.same = "1"));
+  assert(await page.getByRole("button", { name: /Go to the questions/ }).isDisabled(), "listening works while the questions are written");
+  await page.screenshot({ path: SHOTS + "14-real-life.png", fullPage: true });
+  await page.getByRole("button", { name: "Show key words" }).waitFor();
+  assert((await page.locator("audio").getAttribute("data-same")) === "1", "the player keeps going when the questions arrive");
+  await page.getByRole("button", { name: /Go to the questions/ }).click();
+  await page.getByRole("button", { name: "Listen again" }).click();
+  const recSlider = page.getByRole("slider", { name: "Go to a passage" });
+  await page.waitForFunction(() => !document.querySelector('input[type="range"]').disabled);
+  await recSlider.fill("0.6");
+  await page.waitForFunction(() => Math.abs(document.querySelector("audio").currentTime - 0.6) < 0.05);
+  assert(await page.evaluate(() => document.querySelector("audio").paused), "slider moves the recording to the chosen second (and stays paused)");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("audio").currentTime > 0.65 || document.querySelector("audio").currentTime === 0);
+  await answerTasks(page);
+  await page.getByText("Real-life listening doesn't change your level.").waitFor();
+  assert((await page.evaluate(() => localStorage.getItem("akou.progress.v1"))) === progressBefore, "level estimates unchanged");
+  assert(await page.evaluate(() => JSON.parse(localStorage.getItem("akou.sessions.v1")).at(-1).noLevel === true), "session recorded, marked as not counting for the level");
+  await page.getByRole("button", { name: "Done" }).click();
+
   console.log("Placement test (adaptive, reading + writing, listening)");
   await page.goto(BASE + "#/stats");
   await page.getByRole("button", { name: /this month's placement test/ }).click();
@@ -614,25 +649,12 @@ try {
   assert(pm.results.reading.writing?.level === "B1", "longer writing task graded (B1)");
   assert(calls.lesson >= lessonsBeforePlacement + 3, "first text and both possible second texts prepared");
   // Listening part.
+  const recordingsBefore = calls.recording;
   await page.getByRole("button", { name: "Start listening part" }).click();
   await page.getByRole("heading", { name: "Ταξίδι στο νησί" }).waitFor();
-  await page.getByText(/^Original recording · 0:01$/).waitFor();
-  assert((await page.getByRole("group", { name: "Speed" }).count()) === 0, "recording plays at natural speed in the placement test (no speed buttons)");
-  const mp3Before = calls.mp3;
+  assert((await page.locator("audio").count()) === 0 && calls.recording === recordingsBefore, "placement listening uses comparable texts, not original recordings");
   await page.getByRole("button", { name: "Play" }).click();
-  await page.getByRole("button", { name: "Pause" }).waitFor();
-  await page.getByRole("button", { name: "Play" }).waitFor({ timeout: 5000 }); // the 1-second recording ended
-  assert(calls.recording >= 1 && calls.mp3 >= 1 && mp3Before >= 1, `placement listening uses an original recording (${calls.recording} written, mp3 requests ${calls.mp3})`);
-  await page.screenshot({ path: SHOTS + "12-recording.png", fullPage: true });
   await page.getByRole("button", { name: /Go to the questions/ }).click();
-  await page.getByRole("button", { name: "Listen again" }).click();
-  const recSlider = page.getByRole("slider", { name: "Go to a passage" });
-  await page.waitForFunction(() => !document.querySelector('input[type="range"]').disabled);
-  await recSlider.fill("0.6");
-  await page.waitForFunction(() => Math.abs(document.querySelector("audio").currentTime - 0.6) < 0.05);
-  assert(await page.evaluate(() => document.querySelector("audio").paused), "slider moves the recording to the chosen second (and stays paused)");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector("audio").currentTime > 0.65 || document.querySelector("audio").currentTime === 0);
   await answerTasks(page, { noWriting: true });
   await page.getByText("text 2 of 2").waitFor();
   await page.getByRole("button", { name: "Play" }).click();
@@ -641,16 +663,32 @@ try {
   // Result: compare and apply.
   await page.getByRole("heading", { name: "Result" }).waitFor();
   await page.screenshot({ path: SHOTS + "11-placement-result.png", fullPage: true });
+  const before = await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("akou.progress.v1"));
+    return { r: p.reading.theta, l: p.listening.theta, w: p.writing.theta };
+  });
+  const shown = await page.locator("table.data").innerText();
   await page.getByRole("button", { name: "Apply new levels" }).click();
   await page.getByText("Applied as your new levels.").waitFor();
+  assert((await page.locator("table.data").innerText()) === shown, "the applied result stays as it was shown");
+  const applied = await page.evaluate(() => {
+    const m = Object.values(JSON.parse(localStorage.getItem("akou.placement.v1")))[0];
+    const p = JSON.parse(localStorage.getItem("akou.progress.v1"));
+    return { r: [m.results.reading.theta, p.reading.theta], l: [m.results.listening.theta, p.listening.theta], w: p.writing.theta };
+  });
+  const near = (from, test, to) => Math.abs(to - from) <= 0.5 + 0.0051 && Math.abs(to - (from + Math.max(-0.5, Math.min(0.5, (test - from) / 2)))) < 0.011;
+  assert(near(before.r, applied.r[0], applied.r[1]) && near(before.l, applied.l[0], applied.l[1]), `levels corrected half way, at most half a level (reading ${before.r} → test ${applied.r[0]} → ${applied.r[1]}, listening ${before.l} → test ${applied.l[0]} → ${applied.l[1]})`);
+  assert(near(before.w, 3.5, applied.w), `writing blended too (${before.w.toFixed(2)} → ${applied.w})`);
   const lowNote = page.getByRole("region", { name: "Built-in lessons running low" });
-  assert((await lowNote.count()) === 0, "no restock reminder after placement at B1 (14 reading, 13 listening built-in lessons)");
+  assert((await lowNote.count()) === 0, "no restock reminder after placement while there are enough built-in lessons");
   // Use up 8 B1 reading lessons: the result page should now point out that B1 reading is running low.
   await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem("akou.sessions.v1"));
     const r = s.filter((x) => x.mode === "reading").at(-1);
     for (let i = 1; i <= 8; i++) s.push({ ...r, id: `fake-${i}`, lessonId: `lib-reading-B1-0${i}`, level: "B1" });
     localStorage.setItem("akou.sessions.v1", JSON.stringify(s));
+    const p = JSON.parse(localStorage.getItem("akou.progress.v1"));
+    localStorage.setItem("akou.progress.v1", JSON.stringify({ ...p, reading: { ...p.reading, theta: 3.3 }, listening: { ...p.listening, theta: 3.3 } }));
   });
   await page.reload();
   await page.getByLabel("Passphrase").fill("blue olive tree");
@@ -660,12 +698,6 @@ try {
   await lowNote.getByText("Left at your level: 6 B1 reading, 13 B1 listening.", { exact: false }).waitFor();
   assert((await lowNote.getByRole("button", { name: "Remind me in a week" }).count()) === 0, "restock reminder on the placement result (not snoozable there)");
   await page.screenshot({ path: SHOTS + "11b-placement-restock.png", fullPage: true });
-  const applied = await page.evaluate(() => {
-    const m = Object.values(JSON.parse(localStorage.getItem("akou.placement.v1")))[0];
-    const p = JSON.parse(localStorage.getItem("akou.progress.v1"));
-    return { r: [m.results.reading.theta, p.reading.theta], l: [m.results.listening.theta, p.listening.theta], w: p.writing.theta };
-  });
-  assert(applied.r[0] === applied.r[1] && applied.l[0] === applied.l[1] && applied.w === 3.5, `levels applied (reading ${applied.r[1]}, listening ${applied.l[1]}, writing ${applied.w})`);
   await page.goto(BASE + "#/stats");
   await page.getByText(/· applied/).waitFor();
 

@@ -1,4 +1,4 @@
-import type { Cefr, Lesson, Mode, SessionRecord, SourceKind, Task } from "./types";
+import type { Cefr, Lesson, Mode, SessionRecord, SourceInfo, SourceKind, Task } from "./types";
 import { levelToNum, type Target } from "./cefr";
 import readingA2 from "../data/starter/reading-A2.json";
 import readingB1 from "../data/starter/reading-B1.json";
@@ -194,12 +194,15 @@ export interface Candidate {
  */
 export const GRADED_EVERY = 4;
 
-/** Sessions of this mode since the last one on a graded text (all of them if none). */
+/** "Real-life listening" on an original recording: a separate exercise, not part of the normal lessons. */
+export const isRecording = (x: { source: SourceInfo }): boolean => !!x.source.audioUrl;
+
+/** Sessions of this mode since the last one on a graded text (all of them if none); original recordings don't count. */
 export function sessionsSinceGraded(mode: Mode, sessions: SessionRecord[]): number {
   let n = 0;
   for (let i = sessions.length - 1; i >= 0; i--) {
     const s = sessions[i];
-    if (s.mode !== mode) continue;
+    if (s.mode !== mode || isRecording(s)) continue;
     if (s.source.kind === "textbank") break;
     n++;
   }
@@ -231,7 +234,7 @@ export function availableLessons(mode: Mode, sessions: SessionRecord[], stock: S
   const done = doneIds(sessions);
   const hold = !gradedDue(mode, sessions);
   const fromStock: Candidate[] = stock[mode]
-    .filter((i) => !done.has(i.lesson.id) && !isExpired(i, now))
+    .filter((i) => !done.has(i.lesson.id) && !isExpired(i, now) && !isRecording(i.lesson))
     .map((i) => ({
       lesson: i.lesson,
       origin: "stock",

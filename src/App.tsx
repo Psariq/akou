@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Mode, Progress, SessionRecord, Settings, SourceKind } from "./lib/types";
+import type { MediaItem } from "./lib/sources";
 import {
   loadProgress,
   loadSessions,
@@ -28,6 +29,8 @@ export interface SessionRequest {
   mode: Mode;
   source: SourceKind | "mixed";
   url?: string;
+  /** "Real-life listening": the original recording to use (doesn't change the level estimate). */
+  recording?: MediaItem;
   /** Unique per start, so "try another text" remounts the session. */
   nonce: number;
 }

@@ -21,6 +21,7 @@ function usedUrls(sessions: SessionRecord[]): string[] {
 /**
  * One placement text at an exact level: a graded text from the Centre for
  * the Greek Language's text bank if possible, otherwise another source.
+ * Listening texts are read by text-to-speech, like the normal lessons.
  */
 async function makeLesson(
   apiKey: string,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateTheta, openMonth, proposal, stage2Level, startLevel, type MonthState } from "./placement";
+import { MAX_CHANGE, applyProposal, blend, estimateTheta, openMonth, proposal, stage2Level, startLevel, type MonthState } from "./placement";
 import { describeTheta } from "./cefr";
 
 describe("when the placement test is open", () => {
@@ -18,9 +18,16 @@ describe("when the placement test is open", () => {
 });
 
 describe("adaptive levels", () => {
-  it("starts at the current level", () => {
+  it("starts at the level of the normal lessons, never below A2", () => {
     expect(startLevel(2.0)).toBe("A2");
     expect(startLevel(3.4)).toBe("B1");
+    expect(startLevel(3.9)).toBe("B2"); // lessons are B2 by then
+    expect(startLevel(1.8)).toBe("A2"); // starting at A1 would cap the result at the end of A2
+  });
+  it("a start at A1 could not show more than the end of A2, a start at A2 can", () => {
+    const perfect = (a: "A1" | "A2", b: "A2" | "B1") => estimateTheta([{ level: a, score: 1 }, { level: b, score: 1 }]);
+    expect(perfect("A1", "A2")).toBeLessThan(3);
+    expect(perfect("A2", "B1")).toBeGreaterThan(3.5);
   });
   it("goes up after ≥60% and down otherwise, within A1–C1", () => {
     expect(stage2Level("A2", 0.6)).toBe("B1");
@@ -71,11 +78,33 @@ describe("proposal", () => {
         listening: { stages: [], theta: 2.4, completedAt: "" },
       },
     };
-    const p = proposal(m, { reading: { theta: 2, n: 5 }, listening: { theta: 2, n: 5 } });
+    const progress = { reading: { theta: 2, n: 5 }, listening: { theta: 2, n: 5 } };
+    const p = proposal(m, progress);
     expect(p).toEqual([
-      { skill: "reading", from: 2, to: 2.8 },
-      { skill: "listening", from: 2, to: 2.4 },
-      { skill: "writing", from: undefined, to: 3.5 },
+      { skill: "reading", from: 2, test: 2.8, to: 2.4 },
+      { skill: "listening", from: 2, test: 2.4, to: 2.2 },
+      { skill: "writing", from: undefined, test: 3.5, to: 3.5 }, // no estimate yet: the test counts fully
     ]);
+    // Applying keeps the weight of earlier lessons; the test counts as two more sessions.
+    expect(applyProposal(progress, p)).toEqual({
+      reading: { theta: 2.4, n: 7 },
+      listening: { theta: 2.2, n: 7 },
+      writing: { theta: 3.5, n: 2 },
+    });
+  });
+});
+
+describe("blending the test with the lessons", () => {
+  it("goes half way, and never more than half a level", () => {
+    expect(blend({ theta: 3, n: 10 }, 3.6)).toBe(3.3);
+    expect(blend({ theta: 3, n: 10 }, 2.4)).toBe(2.7);
+    expect(blend({ theta: 3.92, n: 5 }, 2.16)).toBe(3.42); // December 2026, listening: was −1.76 levels
+    expect(blend({ theta: 2.37, n: 8 }, 3.87)).toBe(2.87);
+    for (let t = 1; t < 6; t += 0.25)
+      for (let x = 1; x < 6; x += 0.25) expect(Math.abs(blend({ theta: t, n: 4 }, x) - t)).toBeLessThanOrEqual(MAX_CHANGE + 1e-9);
+  });
+  it("counts fully if there are no earlier results", () => {
+    expect(blend({ theta: 2, n: 0 }, 3.4)).toBe(3.4);
+    expect(blend(undefined, 3.4)).toBe(3.4);
   });
 });

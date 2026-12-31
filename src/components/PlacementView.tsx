@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
 import type { Lesson, Mode, TaskResult } from "../lib/types";
-import { describeTheta, setEstimate } from "../lib/cefr";
+import { describeTheta } from "../lib/cefr";
 import {
   STEP_UP_AT,
+  applyProposal,
   estimateTheta,
   getMonth,
   isComplete,
@@ -60,22 +61,22 @@ export function PlacementView() {
   }
 
   const complete = isComplete(state);
-  const props = complete ? proposal(state, progress) : [];
+  // Once applied, keep showing what was applied (the current estimate has moved since).
+  const props =
+    state.outcome ??
+    (!complete
+      ? []
+      : state.applied
+        ? // Tests applied before results were blended: the test score replaced the level.
+          proposal(state, progress).map((p) => ({ ...p, from: undefined, to: p.test }))
+        : proposal(state, progress));
 
   const apply = (yes: boolean) => {
     if (yes) {
-      const get = (s: "reading" | "listening" | "writing") => props.find((p) => p.skill === s)?.to;
-      const r = get("reading");
-      const l = get("listening");
-      const w = get("writing");
-      saveProgress({
-        reading: r !== undefined ? setEstimate(progress.reading, r) : progress.reading,
-        listening: l !== undefined ? setEstimate(progress.listening, l) : progress.listening,
-        writing: w !== undefined ? setEstimate(progress.writing ?? { theta: w, n: 0 }, w) : progress.writing,
-      });
+      saveProgress(applyProposal(progress, props));
       reload();
     }
-    setState(updateMonth(month, (m) => ({ ...m, applied: yes })));
+    setState(updateMonth(month, (m) => ({ ...m, applied: yes, outcome: props })));
   };
 
   return (
@@ -87,8 +88,8 @@ export function PlacementView() {
         </button>
       </header>
       <p className="small muted">
-        {monthLabel(month)} · About 15–20 minutes per part. Two texts each: the first at your current level, the second
-        one level higher or lower depending on how you did. No word help or translations. You can do the parts on
+        {monthLabel(month)} · About 15–20 minutes per part. Two texts each: the first at the level of your normal lessons,
+        the second one level higher or lower depending on how you did. No word help or translations. You can do the parts on
         different days.
       </p>
 
@@ -118,7 +119,7 @@ export function PlacementView() {
                   )}
                 </ul>
                 <p className="small" style={{ marginBottom: 0 }}>
-                  Placement result: <strong>{fmtLevel(r.theta)}</strong>
+                  Score of this test: <strong>{fmtLevel(r.theta)}</strong>
                 </p>
               </>
             ) : (
@@ -126,7 +127,7 @@ export function PlacementView() {
                 <p className="small muted">
                   {mode === "reading"
                     ? "2 texts with 8 questions each, then one longer written answer."
-                    : "2 recordings with 8 questions each."}
+                    : "2 texts to listen to, with 8 questions each."}
                 </p>
                 <button className="btn primary block" disabled={!apiKey} onClick={() => setRunning(mode)}>
                   Start {SKILL_NAME[mode].toLowerCase()} part
@@ -144,8 +145,9 @@ export function PlacementView() {
             <thead>
               <tr>
                 <th>Skill</th>
-                <th>Current estimate</th>
-                <th>Placement test</th>
+                <th>Before</th>
+                <th>This test</th>
+                <th>New level</th>
               </tr>
             </thead>
             <tbody>
@@ -153,6 +155,7 @@ export function PlacementView() {
                 <tr key={p.skill}>
                   <td>{SKILL_NAME[p.skill]}</td>
                   <td>{p.from !== undefined ? fmtLevel(p.from) : "–"}</td>
+                  <td>{fmtLevel(p.test)}</td>
                   <td>
                     <strong>{fmtLevel(p.to)}</strong>
                   </td>
@@ -163,8 +166,9 @@ export function PlacementView() {
           {state.applied === undefined ? (
             <>
               <p className="small" style={{ marginTop: 10 }}>
-                Apply the placement result as your new level? Your normal sessions then continue from there (and keep
-                adjusting).
+                Two texts are only a snapshot, so the test corrects your level instead of replacing it: halfway towards
+                the test score, by at most half a level. If the lessons still feel clearly too easy or too hard, you can
+                set your level by hand in Settings.
               </p>
               <div className="row">
                 <button className="btn primary" onClick={() => apply(true)}>
@@ -185,8 +189,8 @@ export function PlacementView() {
       {complete && state.applied && <LibraryNote snoozable={false} />}
 
       <p className="tiny">
-        How the result is calculated: the level that best fits both of your scores, using the same model as your normal
-        level estimate (someone exactly at a level is expected to get about 65% on a text of that level). It's an
+        How the test score is calculated: the level that best fits both of your scores, using the same model as your
+        normal level estimate (someone exactly at a level is expected to get about 65% on a text of that level). It's an
         estimate, not a certificate.
         {state.costUsd ? ` Estimated API cost of this test: $${state.costUsd.toFixed(2)}.` : ""}
       </p>
@@ -414,11 +418,9 @@ function PlacementRun({ month, mode, onExit }: { month: string; mode: Mode; onEx
             </h1>
             <Player
               segments={lesson.segments}
-              audioUrl={lesson.source.audioUrl}
               voiceURI={settings.voiceURI}
               rate={settings.speechRate}
-              // Original recordings stay at natural speed in the test (the Centre graded them that way).
-              onRateChange={lesson.source.audioUrl ? undefined : (r) => updateSettings({ speechRate: r })}
+              onRateChange={(r) => updateSettings({ speechRate: r })}
               onListen={() => setPlays((p) => p + 1)}
             />
           </section>
@@ -456,7 +458,7 @@ function PlacementRun({ month, mode, onExit }: { month: string; mode: Mode; onEx
             {mode === "reading" ? (
               <PlainText lesson={lesson} />
             ) : (
-              <Player segments={lesson.segments} audioUrl={lesson.source.audioUrl} voiceURI={settings.voiceURI} rate={settings.speechRate} compact />
+              <Player segments={lesson.segments} voiceURI={settings.voiceURI} rate={settings.speechRate} compact />
             )}
           </>
         ) : (

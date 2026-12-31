@@ -7,14 +7,15 @@ import {
   interestList,
   pickMixedSource,
   mediaUrl,
-  pickMedia,
   pickTextbank,
   skipMedia,
   textbankUrl,
   type Material,
+  type MediaItem,
 } from "./sources";
 import { LessonError, describeError, findNews, generateLesson, generateLessonFromPage } from "./claude";
 import { addCost } from "./pricing";
+import { addToStock, isRecording, loadStock, type StockItem } from "./library";
 
 export interface CreateOptions {
   /** A specific article to adapt (implies the news source). */
@@ -71,28 +72,6 @@ export async function createLesson(
     try {
       switch (kind) {
         case "textbank": {
-          // Listening: an authentic recording from the Centre's multimedia bank first, if one is left at this level.
-          const rec = mode === "listening" ? pickMedia(target.level, usedUrls) : null;
-          if (rec) {
-            onStep("Fetching a real Greek recording from the Centre for the Greek Language…");
-            const material: Material = {
-              kind: "textbank",
-              text: "",
-              title: rec.title,
-              url: mediaUrl(rec.id),
-              publisher: "Κέντρο Ελληνικής Γλώσσας",
-              license: "© ΚΕΓ and the broadcaster, used for personal study",
-              gradedLevel: rec.level,
-              audioUrl: rec.audio,
-            };
-            try {
-              return await generateLessonFromPage(apiKey, settings, mode, target, material, signal, tag);
-            } catch (e) {
-              if (signal?.aborted || isFatal(e)) throw e;
-              skipMedia(material.url!); // don't pay for the same failure again
-              onNote(`The recording didn't work out (${describeError(e)}); using a graded text instead.`);
-            }
-          }
           const item = pickTextbank(mode, target.level, usedUrls);
           if (!item) throw new LessonError(`no unused ${target.level} ${mode} text left in the text bank`);
           onStep("Fetching a graded text from the Centre for the Greek Language…");
@@ -132,4 +111,46 @@ export async function createLesson(
     }
   }
   throw new LessonError("No source available.");
+}
+
+const recordingsInFlight = new Map<number, Promise<StockItem>>();
+
+/**
+ * "Real-life listening": questions on an original radio/TV recording. The
+ * lesson text is the recording's transcript, word for word. A recording whose
+ * transcript can't be used is skipped from then on (so it isn't paid for twice).
+ *
+ * The result goes into the stock, and writing continues if the learner leaves,
+ * so questions that were paid for are ready next time.
+ */
+export function recordingLesson(apiKey: string, settings: Settings, rec: MediaItem): Promise<StockItem> {
+  const url = mediaUrl(rec.id);
+  const ready = loadStock().listening.find((i) => isRecording(i.lesson) && i.lesson.source.url === url);
+  if (ready) return Promise.resolve(ready);
+  const running = recordingsInFlight.get(rec.id);
+  if (running) return running;
+  const material: Material = {
+    kind: "textbank",
+    text: "",
+    title: rec.title,
+    url,
+    publisher: "Κέντρο Ελληνικής Γλώσσας",
+    license: "© ΚΕΓ and the broadcaster, used for personal study",
+    gradedLevel: rec.level,
+    audioUrl: rec.audio,
+  };
+  const target: Target = { level: rec.level, band: "middle" };
+  const job = generateLessonFromPage(apiKey, settings, "listening", target, material, undefined, { job: "lesson", mode: "listening" })
+    .then(({ lesson, cost }) => {
+      const item: StockItem = { lesson, createdAt: new Date().toISOString(), costUsd: cost.usd };
+      addToStock("listening", item);
+      return item;
+    })
+    .catch((e) => {
+      if (e instanceof LessonError) skipMedia(url);
+      throw e;
+    })
+    .finally(() => recordingsInFlight.delete(rec.id));
+  recordingsInFlight.set(rec.id, job);
+  return job;
 }

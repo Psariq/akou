@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MEDIA, TEXTBANK, mediaUrl, pickMedia, pickMixedSource, pickTextbank, skipMedia, textbankUrl } from "./sources";
+import { MEDIA, TEXTBANK, mediaChoices, mediaUrl, pickMixedSource, pickTextbank, skipMedia, textbankUrl } from "./sources";
 import { DEFAULT_SETTINGS } from "./storage";
 import type { Settings } from "./types";
 
@@ -56,15 +56,24 @@ describe("multimedia bank (original recordings)", () => {
     expect(new Set(MEDIA.map((m) => m.id)).size).toBe(MEDIA.length);
   });
 
-  it("picks an unused recording at exactly the level, and never one that failed before", () => {
+  it("suggests unused recordings, nearest level first and shortest first, never one that failed before", () => {
     const mem = new Map<string, string>();
     (globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
-    const a2 = MEDIA.filter((m) => m.level === "A2");
-    const used = new Set(a2.slice(1).map((m) => mediaUrl(m.id)));
-    expect(pickMedia("A2", used)?.id).toBe(a2[0].id);
-    skipMedia(mediaUrl(a2[0].id));
-    expect(pickMedia("A2", used)).toBeNull();
-    expect(pickMedia("A1", new Set())).toBeNull(); // no A1 audio in the bank
+    const all = mediaChoices("B1", new Set());
+    const b1 = all.filter((m) => m.level === "B1");
+    expect(all.slice(0, b1.length)).toEqual(b1);
+    expect(b1.map((m) => m.sec)).toEqual(b1.map((m) => m.sec).sort((a, b) => a - b));
+    expect(all[b1.length].level).toBe("A2"); // then the easier neighbour
+    expect(all.every((m) => m.words >= 60 && m.sec >= 30)).toBe(true); // 1043: 37 words; 1057: cut off after 8 seconds
+    // Used ones disappear; one whose questions are already written comes first; failed ones are skipped.
+    const last = b1[b1.length - 1];
+    expect(mediaChoices("B1", new Set([mediaUrl(b1[0].id)]), new Set([mediaUrl(last.id)]))[0].id).toBe(last.id);
+    skipMedia(mediaUrl(b1[0].id));
+    expect(mediaChoices("B1", new Set()).some((m) => m.id === b1[0].id)).toBe(false);
     delete (globalThis as any).localStorage;
+  });
+
+  it("knows the length of every recording and transcript", () => {
+    for (const m of MEDIA) expect(m.sec > 0 && m.words > 0, String(m.id)).toBe(true);
   });
 });

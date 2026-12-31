@@ -2,10 +2,11 @@ import { useState } from "react";
 import { useApp } from "../App";
 import type { Mode, SourceKind } from "../lib/types";
 import { confidenceLabel, describeTheta, overallTheta, targetFor } from "../lib/cefr";
-import { enabledSources } from "../lib/sources";
+import { enabledSources, mediaChoices, mediaUrl } from "../lib/sources";
+import { isRecording, loadStock } from "../lib/library";
 import { SKILL_LABEL, streakDays } from "../lib/stats";
 import { weakSkills } from "../lib/practice";
-import { getMonth, isComplete, monthLabel, openMonth, updateMonth } from "../lib/placement";
+import { getMonth, isComplete, monthLabel, openMonth, placementUsedUrls, updateMonth } from "../lib/placement";
 import { Icon } from "./Icon";
 import { LibraryNote } from "./LibraryNote";
 
@@ -115,6 +116,47 @@ function ReadyLine({ n }: { n: number }) {
   );
 }
 
+/** Original radio/TV recordings: a separate exercise that doesn't change the level. */
+function RealLifeListening() {
+  const { sessions, progress, settings, startSession } = useApp();
+  const [i, setI] = useState(0);
+  const urls = (xs: (string | undefined)[]) => new Set(xs.filter((x): x is string => !!x));
+  const readyUrls = urls(loadStock().listening.filter((x) => isRecording(x.lesson)).map((x) => x.lesson.source.url));
+  const choices = mediaChoices(
+    targetFor(progress.listening.theta, settings.levelOverride).level,
+    urls([...sessions.map((s) => s.source.url), ...placementUsedUrls()]),
+    readyUrls,
+  );
+  if (!choices.length) return null;
+  const rec = choices[i % choices.length];
+  return (
+    <section className="card" aria-label="Real-life listening" style={{ marginTop: 12 }}>
+      <h2 style={{ marginBottom: 4 }}>Real-life listening</h2>
+      <p className="small muted" style={{ marginBottom: 10 }}>
+        Original Greek radio and TV at natural speed. Harder than the lessons, and it doesn't change your level.
+      </p>
+      <p style={{ marginBottom: 10 }}>
+        <strong lang="el">{rec.title}</strong>
+        <br />
+        <span className="small muted">
+          {Math.floor(rec.sec / 60)}:{String(rec.sec % 60).padStart(2, "0")} min · labelled {rec.level}
+          {readyUrls.has(mediaUrl(rec.id)) ? " · questions ready" : ""}
+        </span>
+      </p>
+      <div className="row">
+        <button className="btn primary" onClick={() => startSession({ mode: "listening", source: "textbank", recording: rec })}>
+          Listen
+        </button>
+        {choices.length > 1 && (
+          <button className="btn" onClick={() => setI((n) => (n + 1) % choices.length)}>
+            Suggest another
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function Home() {
   const { settings, progress, sessions, keyState, startSession, navigate, ready: readyN, refill } = useApp();
   const [source, setSource] = useState<SourceKind | "mixed">("mixed");
@@ -216,6 +258,8 @@ export function Home() {
           <ReadyLine n={readyN.listening} />
         </button>
       </div>
+
+      {ready && <RealLifeListening />}
 
       {ready && (refill.running || refill.error) && (
         <p className="tiny" role="status" style={{ marginTop: 8 }}>
