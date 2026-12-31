@@ -9,11 +9,11 @@ import type { ModelId, UsageCost } from "./types";
  * below that.
  */
 export const MODEL_INFO: Record<ModelId, { label: string; input: number; output: number; serverFallback: boolean }> = {
-  "claude-opus-5-6": { label: "Claude Opus 5.6 (default)", input: 4, output: 20, serverFallback: true },
-  "claude-sonnet-5-6": { label: "Claude Sonnet 5.6 (about half the cost)", input: 2, output: 10, serverFallback: true },
+  "claude-opus-5-5": { label: "Claude Opus 5.5 (default)", input: 4, output: 20, serverFallback: true },
+  "claude-sonnet-5-5": { label: "Claude Sonnet 5.5 (about half the cost)", input: 2, output: 10, serverFallback: true },
   "claude-haiku-5-5": { label: "Claude Haiku 5.5 (cheapest, Greek quality untested)", input: 0.1, output: 0.5, serverFallback: false },
-  "claude-opus-5-5": { label: "Claude Opus 5.5 (previous version)", input: 4, output: 20, serverFallback: true },
-  "claude-sonnet-5-5": { label: "Claude Sonnet 5.5 (previous version)", input: 2, output: 10, serverFallback: true },
+  "claude-opus-5-6": { label: "Claude Opus 5.6 (newer, being compared)", input: 4, output: 20, serverFallback: true },
+  "claude-sonnet-5-6": { label: "Claude Sonnet 5.6 (newer, not compared)", input: 2, output: 10, serverFallback: true },
 };
 
 /** Web search is billed at $10 per 1,000 searches; web fetch has no extra charge beyond tokens. */

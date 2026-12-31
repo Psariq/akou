@@ -17,7 +17,7 @@ As of 23 November 2026. A snapshot for handing the project to another chat; `REA
 There is no server: the app is static files on GitHub Pages, and the browser talks directly to Anthropic's API with the learner's own key. This was chosen to avoid hosting costs.
 
 - **Stack:** Vite 6, React 18, TypeScript; installable PWA (service worker, manifest, app icons), works offline for built-in lessons.
-- **AI:** Anthropic Messages API via `@anthropic-ai/sdk` 1.8.0 from the browser (`dangerouslyAllowBrowser`). Default model Claude Opus 5.6 (since 31 December 2026; saved 5.5 choices moved to 5.6 once); Sonnet 5.6, Haiku 5.5 and the previous Opus 5.5 and Sonnet 5.5 selectable. A reply that ends with `schema_enforcement_failed` (new with the 5.6 models) is discarded and requested once more. Structured JSON output for lessons, grading, translations and extra questions; Anthropic's web-fetch tool for graded texts and news; server-side refusal fallback on Opus and Sonnet.
+- **AI:** Anthropic Messages API via `@anthropic-ai/sdk` 1.8.0 from the browser (`dangerouslyAllowBrowser`). Default model Claude Opus 5.5; Sonnet 5.5, Haiku 5.5 and the newer Opus 5.6 and Sonnet 5.6 selectable. A reply that ends with `schema_enforcement_failed` (new with the 5.6 models) is discarded and requested once more. Structured JSON output for lessons, grading, translations and extra questions; Anthropic's web-fetch tool for graded texts and news; server-side refusal fallback on Opus and Sonnet.
 - **Other network calls:** Greek Wikipedia's API, straight from the browser. Nothing else.
 - **Speech:** the browser's built-in text-to-speech with a Greek voice from the phone's settings.
 - **Hosting and deploy:** repository `psariq/akou`. A GitHub Actions workflow (`.github/workflows/deploy.yml`) runs the tests, builds and publishes to GitHub Pages on every push to `main`.
@@ -115,8 +115,8 @@ The learner pays for API use with prepaid Anthropic credit and reported about $4
 
 | Model | Input, $ per million tokens | Output, $ per million tokens |
 | --- | --- | --- |
-| Claude Opus 5.6 (default), Opus 5.5 | 4.00 | 20.00 |
-| Claude Sonnet 5.6, Sonnet 5.5 | 2.00 | 10.00 |
+| Claude Opus 5.5 (default), Opus 5.6 | 4.00 | 20.00 |
+| Claude Sonnet 5.5, Sonnet 5.6 | 2.00 | 10.00 |
 | Claude Haiku 5.5 (Greek quality untested) | 0.10 | 0.50 |
 
 Web search costs $10 per 1,000 searches (news only); web fetch has no extra charge beyond tokens.
@@ -195,7 +195,7 @@ The app is feature-complete for now; the next decisions wait on cost data with t
 | Decision | Why |
 | --- | --- |
 | Real-life listening gets its own score on the Progress screen, not a part in the placement test | The bank has few comparable recordings (3 of 2–5 minutes at A2, 10 at B1), and an average over all recordings is steadier than one a month |
-| Opus 5.6 as the default model | Same price as Opus 5.5; no comparison of the Greek has been made, and 5.5 stays selectable |
+| Opus 5.5 stays the default until a comparison shows that Opus 5.6 writes better Greek | Same price; language accuracy matters most |
 | Placement test corrects the level (halfway, at most half a level) instead of replacing it; recordings became a separate exercise without effect on the level | Results swung by up to 1.8 levels between tests |
 | Original radio/TV recordings from the Centre's multimedia bank; repository stays public, third-party material only fetched on the device | Authentic Greek and real voices instead of text-to-speech; making the repository private would not hide the published site |
 | 60-lesson built-in library with translations (mostly A2, some B1), 1 lesson in 4 from the graded text bank, restock reminder below 10 | Cut API cost without lowering language quality |

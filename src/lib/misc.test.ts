@@ -49,11 +49,12 @@ describe("streak", () => {
 });
 
 describe("models", () => {
-  it("moves settings from before 5.6 to the 5.6 version once, and keeps a later choice of 5.5", () => {
-    expect(upgradeModel({ model: "claude-opus-5-5" }).model).toBe("claude-opus-5-6");
-    expect(upgradeModel({ model: "claude-sonnet-5-5" }).model).toBe("claude-sonnet-5-6");
+  it("puts settings from the short 5.6 period back on 5.5 once, and keeps a later choice of 5.6", () => {
+    expect(upgradeModel({ model: "claude-opus-5-5" }).model).toBe("claude-opus-5-5");
+    expect(upgradeModel({ model: "claude-opus-5-6", modelsFrom: "5.6" }).model).toBe("claude-opus-5-5");
+    expect(upgradeModel({ model: "claude-sonnet-5-6", modelsFrom: "5.6" }).model).toBe("claude-sonnet-5-5");
     expect(upgradeModel({ model: "claude-haiku-5-5" }).model).toBe("claude-haiku-5-5");
-    expect(upgradeModel({ ...DEFAULT_SETTINGS, model: "claude-opus-5-5" }).model).toBe("claude-opus-5-5");
+    expect(upgradeModel({ ...DEFAULT_SETTINGS, model: "claude-opus-5-6" }).model).toBe("claude-opus-5-6");
     expect(upgradeModel({})).not.toHaveProperty("model");
     expect(MODEL_INFO[DEFAULT_SETTINGS.model]).toBeTruthy();
   });

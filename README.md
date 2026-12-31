@@ -135,7 +135,7 @@ This is **not** an official CEFR assessment (official Greek certification is the
 
 ## Cost
 
-Each exercise involves several Messages API calls: writing the lesson (in the background or on the spot), word translations for the whole text, grading of the written answer, and sometimes extra practice, single-word lookups or a news search. Costs are estimated from the returned token counts and list prices (`src/lib/pricing.ts`); your Anthropic Console shows the real bill. The model is selectable in Settings (Claude Opus 5.6 by default; Sonnet 5.6 and Haiku 5.5 are cheaper, and the 5.5 versions of Opus and Sonnet stay available).
+Each exercise involves several Messages API calls: writing the lesson (in the background or on the spot), word translations for the whole text, grading of the written answer, and sometimes extra practice, single-word lookups or a news search. Costs are estimated from the returned token counts and list prices (`src/lib/pricing.ts`); your Anthropic Console shows the real bill. The model is selectable in Settings (Claude Opus 5.5 by default; Sonnet 5.5 and Haiku 5.5 are cheaper, and the newer Opus 5.6 and Sonnet 5.6 can be chosen).
 
 *Progress → Where the API cost goes* breaks the spend down by job (last 7 days, this month, all tracked) and shows the cost per exercise done. Every response is logged when it arrives (`src/lib/ledger.ts`, on the device only), so it also counts failed attempts and work that is never used; lessons that are ready but not used yet, and lessons dropped unused, are listed separately.
 

@@ -87,7 +87,7 @@ function msg(text, extra = {}) {
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: "claude-opus-5-6",
+    model: "claude-opus-5-5",
     content: [{ type: "text", text }],
     stop_reason: "end_turn",
     stop_sequence: null,
@@ -115,7 +115,7 @@ async function mockApis(page) {
     const h = req.headers();
     if (h.authorization !== "Bearer sk-ant-test-key" && h["x-api-key"] !== "sk-ant-test-key") throw new Error("API key missing from request");
     if (h["anthropic-dangerous-direct-browser-access"] !== "true") throw new Error("browser-access header missing");
-    if (body.model !== "claude-opus-5-6") throw new Error(`unexpected model ${body.model}`);
+    if (body.model !== "claude-opus-5-5") throw new Error(`unexpected model ${body.model}`);
     if (failFormat > 0) {
       // 5.6 models: the reply never matched the format (billed, content cut off).
       failFormat--;
