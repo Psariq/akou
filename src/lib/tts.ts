@@ -151,6 +151,15 @@ export class GreekPlayer {
     }
   }
 
+  /** Jump to a sentence; keeps playing if it was playing, stays paused otherwise. */
+  seek(index: number) {
+    const wasPlaying = this.playing;
+    this.stopSpeech();
+    this.index = Math.max(0, Math.min(Math.round(index), this.queue.length - 1));
+    this.cb.onProgress?.(this.index, this.queue.length);
+    if (wasPlaying) this.speakCurrent();
+  }
+
   private stopSpeech() {
     this.token++;
     try {

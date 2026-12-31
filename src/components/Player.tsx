@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Segment } from "../lib/types";
-import { GreekPlayer, loadGreekVoices, ttsSupported } from "../lib/tts";
+import { GreekPlayer, buildQueue, loadGreekVoices, ttsSupported } from "../lib/tts";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
   /** Called when playback starts from the beginning (counts as one listen). */
   onListen?: () => void;
   onFinished?: () => void;
+  /** Player for listening again during the questions: smaller, with a slider to jump to a passage. */
   compact?: boolean;
 }
 
@@ -20,6 +21,61 @@ const RATES = [0.7, 0.8, 0.9, 1.0];
 
 export function Player(props: Props) {
   return props.audioUrl ? <RecordingPlayer {...props} audioUrl={props.audioUrl} /> : <SpeechPlayer {...props} />;
+}
+
+/**
+ * Slider to jump to a passage. While it is being dragged only the label moves;
+ * the jump happens on release, so a recording isn't re-requested at every step.
+ */
+function Scrubber({ value, max, step, describe, start, end, onSeek }: {
+  value: number;
+  max: number;
+  step: number;
+  /** Text for a position, e.g. "1:20" or "Sentence 3 of 12". */
+  describe: (v: number) => string;
+  start: string;
+  end: string;
+  onSeek: (v: number) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const seek = useRef(onSeek);
+  seek.current = onSeek;
+
+  useEffect(() => {
+    // The browser's own "change" event fires once, on release (React's onChange fires on every move).
+    const el = input.current;
+    if (!el) return;
+    const release = () => {
+      setDrag(null);
+      seek.current(Number(el.value));
+    };
+    el.addEventListener("change", release);
+    return () => el.removeEventListener("change", release);
+  }, []);
+
+  const shown = drag ?? value;
+  return (
+    <div className="scrub">
+      <input
+        ref={input}
+        type="range"
+        min={0}
+        max={max}
+        step={step}
+        value={shown}
+        disabled={max <= 0}
+        aria-label="Go to a passage"
+        aria-valuetext={describe(shown)}
+        onChange={(e) => setDrag(Number(e.target.value))}
+      />
+      <div className="row spread tiny" aria-hidden="true">
+        <span>{start}</span>
+        <strong>{describe(shown)}</strong>
+        <span>{end}</span>
+      </div>
+    </div>
+  );
 }
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -84,9 +140,24 @@ function RecordingPlayer({ audioUrl, onRateChange, onListen, onFinished, compact
         }}
       />
       {!compact && <p className="small muted" style={{ margin: 0 }}>Original recording · {duration ? mmss(duration) : "…"}</p>}
-      <div className="bar" role="progressbar" aria-label={`${mmss(time)} of ${mmss(duration)}`} aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}>
-        <i style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
-      </div>
+      {compact ? (
+        <Scrubber
+          value={time}
+          max={duration}
+          step={0.1}
+          describe={mmss}
+          start="0:00"
+          end={duration ? mmss(duration) : "…"}
+          onSeek={(v) => {
+            if (audio.current) audio.current.currentTime = v;
+            setTime(v);
+          }}
+        />
+      ) : (
+        <div className="bar" role="progressbar" aria-label={`${mmss(time)} of ${mmss(duration)}`} aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}>
+          <i style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
+        </div>
+      )}
       <div className="controls">
         <button
           className="btn"
@@ -135,6 +206,7 @@ function SpeechPlayer({ segments, voiceURI, rate, onRateChange, onListen, onFini
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const player = useRef<GreekPlayer | null>(null);
+  const total = useMemo(() => Math.max(1, buildQueue(segments).length), [segments]);
   const cbs = useRef({ onListen, onFinished });
   cbs.current = { onListen, onFinished };
 
@@ -181,7 +253,6 @@ function SpeechPlayer({ segments, voiceURI, rate, onRateChange, onListen, onFini
     );
   }
 
-  const total = player.current?.total ?? 1;
   const toggle = () => {
     const p = player.current;
     if (!p) return;
@@ -204,9 +275,21 @@ function SpeechPlayer({ segments, voiceURI, rate, onRateChange, onListen, onFini
           (“Greek voice”) for how to install one.
         </div>
       )}
-      <div className="bar" aria-label={`Sentence ${Math.min(pos + 1, total)} of ${total}`} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={pos}>
-        <i style={{ width: `${(pos / Math.max(1, total)) * 100}%` }} />
-      </div>
+      {compact ? (
+        <Scrubber
+          value={Math.min(pos, total - 1)}
+          max={total - 1}
+          step={1}
+          describe={(v) => `Sentence ${v + 1} of ${total}`}
+          start="Start"
+          end="End"
+          onSeek={(v) => player.current?.seek(v)}
+        />
+      ) : (
+        <div className="bar" aria-label={`Sentence ${Math.min(pos + 1, total)} of ${total}`} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={pos}>
+          <i style={{ width: `${(pos / total) * 100}%` }} />
+        </div>
+      )}
       <div className="controls">
         <button className="btn" onClick={() => player.current?.back()} aria-label="Back one sentence">
           <Icon name="back" />

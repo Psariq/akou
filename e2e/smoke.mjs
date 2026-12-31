@@ -166,7 +166,13 @@ async function mockApis(page) {
 
   await page.route("https://www.greek-language.gr/**/*.mp3", async (route) => {
     calls.mp3++;
-    return route.fulfill({ status: 200, headers: { "content-type": "audio/wav" }, body: silentWav() });
+    // Like the Centre's server, answer range requests (needed to jump within a recording).
+    const wav = silentWav();
+    const [, from, to] = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? "") ?? [];
+    const headers = { "content-type": "audio/wav", "accept-ranges": "bytes" };
+    if (from === undefined) return route.fulfill({ status: 200, headers, body: wav });
+    const last = to ? Math.min(Number(to), wav.length - 1) : wav.length - 1;
+    return route.fulfill({ status: 206, headers: { ...headers, "content-range": `bytes ${from}-${last}/${wav.length}` }, body: wav.subarray(Number(from), last + 1) });
   });
 
   await page.route("https://el.wikipedia.org/**", async (route) => {
@@ -344,7 +350,26 @@ try {
   const spoken = await page.evaluate(() => window.speechSynthesis.spoken);
   assert(spoken[0] === "Γεια σου Ελένη!" && spoken.length === 5, `spoken sentence by sentence (${spoken.length} sentences)`);
   await page.screenshot({ path: SHOTS + "05-listening.png", fullPage: true });
+  assert((await page.getByRole("slider").count()) === 0, "no slider on the first listen");
   await goBtn.click();
+  await page.getByRole("button", { name: "Listen again" }).click();
+  const slider = page.getByRole("slider", { name: "Go to a passage" });
+  await slider.fill("3");
+  assert((await slider.getAttribute("aria-valuetext")) === "Sentence 4 of 5", "slider jumps to a sentence while answering");
+  await page.evaluate(() => (window.speechSynthesis.spoken.length = 0));
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForFunction(() => window.speechSynthesis.spoken.length === 2);
+  await page.getByRole("button", { name: "Play", exact: true }).waitFor();
+  const again = await page.evaluate(() => window.speechSynthesis.spoken);
+  assert(again[0] === "Τότε πάμε την Κυριακή.", `plays on from the chosen sentence (${again.join(" / ")})`);
+  const track = await slider.boundingBox();
+  await page.mouse.move(track.x + 8, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2, { steps: 5 });
+  assert((await slider.getAttribute("aria-valuetext")) === "Sentence 3 of 5", "label follows the finger while dragging");
+  await page.mouse.up();
+  assert((await slider.getAttribute("aria-valuetext")) === "Sentence 3 of 5", "stays there after releasing");
+  await page.screenshot({ path: SHOTS + "05b-listen-again.png", fullPage: true });
   await answerTasks(page);
   await page.getByText("Score", { exact: true }).waitFor();
   await page.getByText("Adapted and simplified by AI from ΕΡΤ").waitFor();
@@ -600,6 +625,14 @@ try {
   assert(calls.recording >= 1 && calls.mp3 >= 1 && mp3Before >= 1, `placement listening uses an original recording (${calls.recording} written, mp3 requests ${calls.mp3})`);
   await page.screenshot({ path: SHOTS + "12-recording.png", fullPage: true });
   await page.getByRole("button", { name: /Go to the questions/ }).click();
+  await page.getByRole("button", { name: "Listen again" }).click();
+  const recSlider = page.getByRole("slider", { name: "Go to a passage" });
+  await page.waitForFunction(() => !document.querySelector('input[type="range"]').disabled);
+  await recSlider.fill("0.6");
+  await page.waitForFunction(() => Math.abs(document.querySelector("audio").currentTime - 0.6) < 0.05);
+  assert(await page.evaluate(() => document.querySelector("audio").paused), "slider moves the recording to the chosen second (and stays paused)");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("audio").currentTime > 0.65 || document.querySelector("audio").currentTime === 0);
   await answerTasks(page, { noWriting: true });
   await page.getByText("text 2 of 2").waitFor();
   await page.getByRole("button", { name: "Play" }).click();
